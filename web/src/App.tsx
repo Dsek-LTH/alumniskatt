@@ -1,29 +1,30 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Leaderboard, type Mode, type Range } from "./components/Leaderboard.tsx";
+import { Leaderboard, PreviewLeaderboard, type Mode, type Range } from "./components/Leaderboard.tsx";
 import { useNow } from "./lib/hooks.ts";
 
-// Only loaded on /dev, so the TV page never downloads it
+// Only loaded on /dev and /hub, so the TV page never downloads them
 const DevPanel = lazy(() => import("./dev/DevPanel.tsx"));
+const Hub = lazy(() => import("./hub/Hub.tsx"));
 
 export function App() {
     const segments = location.pathname.split("/").filter(Boolean);
-    const view = segments.at(-1) ?? "";
+    const tool = segments[0] === "dev" ? <DevPanel /> : segments[0] === "hub" ? <Hub /> : null;
+    if (tool) return <Suspense>{tool}</Suspense>;
 
-    if (view === "dev") {
-        return (
-            <Suspense>
-                <DevPanel />
-            </Suspense>
-        );
-    }
-
-    return <Board view={view} demo={segments[0] === "demo"} />;
+    // /demo/<view> shows simulated donations, /b/<board>/<view> a board other than the
+    // active one, and /preview/<view> the board being edited in the hub
+    const demo = segments[0] === "demo";
+    const preview = segments[0] === "preview";
+    const board = segments[0] === "b" ? (segments[1] ?? null) : null;
+    const view = segments.slice(demo || preview ? 1 : board ? 2 : 0)[0] ?? "";
+    return <Board view={view} demo={demo} board={board} preview={preview} />;
 }
 
-function Board({ view, demo }: { view: string; demo: boolean }) {
+function Board({ view, demo, board, preview }: { view: string; demo: boolean; board: string | null; preview: boolean }) {
     // /committees and /donors show a single board, /rotate switches between them
     // every ?interval=20 seconds, anything else shows both.
-    // Under /demo the same views show simulated donations instead of Zettle's.
+    // Under /demo the same views show simulated donations instead of Zettle's, and
+    // under /b/<board> they show that board instead of the one picked in the hub.
     // ?refresh=1 polls every second, which the dev panel's preview uses.
     // ?theme=light or ?theme=dark picks a theme; by default it is dark in the evening.
     // ?from=2026-11-14&to=2026-11-15 shows that date range (both days included) instead
@@ -37,7 +38,9 @@ function Board({ view, demo }: { view: string; demo: boolean }) {
     const fixed: Mode = view === "committees" || view === "donors" ? view : "both";
     const mode = useRotatingMode(view === "rotate", intervalS * 1000) ?? fixed;
 
-    return <Leaderboard mode={mode} demo={demo} refreshMs={refreshS * 1000} range={range} />;
+    // The hub's preview takes ?demo=1 for simulated sales
+    if (preview) return <PreviewLeaderboard mode={mode} demo={params.get("demo") === "1"} range={range} />;
+    return <Leaderboard mode={mode} demo={demo} refreshMs={refreshS * 1000} range={range} board={board} />;
 }
 
 /** The ?from and ?to params, passed on to the API as they are, or null */

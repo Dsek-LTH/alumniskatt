@@ -56,11 +56,11 @@ function diagnose(signingKey: string, timestamp: string, payload: string, signat
     });
 }
 
-/** True if a PurchaseCreated payload has an alumniskatt row */
-function hasProduct(payload: string, productUuid: string): boolean {
+/** True if a PurchaseCreated payload has a row for a product some board tracks */
+function hasProduct(payload: string, tracks: (productUuid: string) => boolean): boolean {
     try {
         const purchase = JSON.parse(payload) as { products?: { productUuid?: string }[] };
-        return purchase.products?.some((p) => p.productUuid === productUuid) ?? false;
+        return purchase.products?.some((p) => !!p.productUuid && tracks(p.productUuid)) ?? false;
     } catch {
         return false;
     }
@@ -68,9 +68,9 @@ function hasProduct(payload: string, productUuid: string): boolean {
 
 /**
  * The webhook route. It answers at once (Zettle gives up after 10 seconds) and calls
- * `onPurchase` for signed purchases with an alumniskatt row; the caller syncs in the background.
+ * `onPurchase` for signed purchases with a row `tracks` accepts; the caller syncs in the background.
  */
-export function zettleWebhook(opts: { signingKey?: string; productUuid: string; onPurchase: () => void }) {
+export function zettleWebhook(opts: { signingKey?: string; tracks: (productUuid: string) => boolean; onPurchase: () => void }) {
     return async (req: Request): Promise<Response> => {
         const body = await req.text();
         let message: Message;
@@ -104,8 +104,8 @@ export function zettleWebhook(opts: { signingKey?: string; productUuid: string; 
             console.log(`[webhook] signature OK on ${message.eventName}, ignored`);
             return new Response("Ignored");
         }
-        if (hasProduct(payload, opts.productUuid)) {
-            console.log("[webhook] alumniskatt purchase → syncing");
+        if (hasProduct(payload, opts.tracks)) {
+            console.log("[webhook] purchase on a board → syncing");
             opts.onPurchase();
         }
         return new Response("OK");

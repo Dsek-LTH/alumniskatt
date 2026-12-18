@@ -2,6 +2,7 @@ import { AnimatePresence } from "motion/react";
 import type { CSSProperties } from "react";
 import type { Committee } from "../../../server/types.ts";
 import { plural, sharedRanks } from "../lib/format.ts";
+import { useTexts } from "../lib/texts.tsx";
 import { Contenders, EmptyHero } from "./empty.tsx";
 import { HeroCard } from "./HeroCard.tsx";
 import { CommitteeRow } from "./rows.tsx";
@@ -15,22 +16,23 @@ export function CommitteeBoard({ committees }: { committees: Committee[] }) {
     // Bars are drawn relative to the leader
     const max = Math.max(1, leader?.total ?? 1);
     const ranks = sharedRanks(active.map((c) => c.total));
+    const texts = useTexts();
 
     return (
         <section className="board committees-board">
-            <h2>Kvällens favorit</h2>
+            <h2>{texts.groupHeading}</h2>
 
             {leader ? (
                 <HeroCard
                     name={leader.name}
                     total={leader.total}
                     media={<Logo src={leader.logo} />}
-                    sub={<span className="sub">{plural(leader.donations, "inbetalning", "inbetalningar")}</span>}
+                    sub={<span className="sub">{plural(leader.donations, texts.countOne, texts.countMany)}</span>}
                     tiedWith={rest.filter((c) => c.total === leader.total).map((c) => c.name)}
                 />
             ) : (
                 <>
-                    <EmptyHero title="Vem tar ledningen?" sub="Första alumniskatten avgör" />
+                    <EmptyHero title="Vem tar ledningen?" sub={texts.groupEmpty} />
                     <Contenders committees={committees} />
                 </>
             )}

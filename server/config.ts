@@ -14,8 +14,11 @@ function startOfToday(): string {
 export const config = {
     zettleClientId: required("ZETTLE_CLIENT_ID"),
     zettleApiKey: required("ZETTLE_API_KEY"),
-    // The library product whose variants are the committees
-    productUuid: required("ALUMNISKATT_PRODUCT_UUID"),
+    // The library product whose variants are the committees. Only used to set up the
+    // alumniskatt board the first time; after that the boards are set up in the hub.
+    productUuid: process.env.ALUMNISKATT_PRODUCT_UUID || undefined,
+    // Where the hub keeps the boards (boards.json)
+    dataDir: process.env.DATA_DIR || "data",
     // Only purchases inside this window count. Defaults to "today", re-evaluated on every
     // poll so a long-running server rolls over at midnight.
     eventStart: () => process.env.EVENT_START || startOfToday(),

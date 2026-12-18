@@ -4,12 +4,13 @@ import type { Donation, Leaderboard } from "../../../server/types.ts";
 /**
  * The leaderboard, pushed by the server at `eventsUrl` the moment it changes. Polling
  * `url` every `refreshMs` is the fallback, while the event stream reconnects.
- * Returns null until the first response.
+ * Returns null until the first response, and while not `enabled`.
  */
-export function useLeaderboard(url: string, eventsUrl: string, refreshMs: number): Leaderboard | null {
+export function useLeaderboard(url: string, eventsUrl: string, refreshMs: number, enabled = true): Leaderboard | null {
     const [data, setData] = useState<Leaderboard | null>(null);
 
     useEffect(() => {
+        if (!enabled) return;
         let cancelled = false;
         const load = async () => {
             try {
@@ -25,14 +26,15 @@ export function useLeaderboard(url: string, eventsUrl: string, refreshMs: number
             cancelled = true;
             clearInterval(timer);
         };
-    }, [url, refreshMs]);
+    }, [url, refreshMs, enabled]);
 
     useEffect(() => {
+        if (!enabled) return;
         // EventSource reconnects by itself if the connection drops
         const events = new EventSource(eventsUrl);
         events.onmessage = (e) => setData(JSON.parse(e.data));
         return () => events.close();
-    }, [eventsUrl]);
+    }, [eventsUrl, enabled]);
 
     return data;
 }
@@ -157,6 +159,15 @@ export function useFitToScreen(ref: RefObject<HTMLElement | null>, deps: unknown
     useEffect(() => {
         addEventListener("resize", fit);
         document.fonts.ready.then(fit);
-        return () => removeEventListener("resize", fit);
+        // Also when the page changes size by itself: a theme that loads late, or its
+        // webfonts arriving. Fitting ends at the same size, so it doesn't loop.
+        const observer = new ResizeObserver(() => fit());
+        observer.observe(document.body);
+        document.fonts.addEventListener("loadingdone", fit);
+        return () => {
+            removeEventListener("resize", fit);
+            observer.disconnect();
+            document.fonts.removeEventListener("loadingdone", fit);
+        };
     }, [fit]);
 }

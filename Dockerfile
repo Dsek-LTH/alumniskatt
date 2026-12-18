@@ -23,11 +23,17 @@ RUN bun run build
 FROM oven/bun:1.4.3-slim
 WORKDIR /app
 
-# The server only uses Bun built-ins, so no node_modules are needed at runtime, and
-# it keeps nothing on disk: Zettle is polled for the whole evening every minute.
+# The server only uses Bun built-ins, so no node_modules are needed at runtime. The only
+# thing it keeps on disk is the hub's boards (data/boards.json); the sales are refetched
+# from Zettle every minute.
 
 COPY --from=build /app/server ./server
 COPY --from=build /app/web/dist ./web/dist
+
+# Writable by the bun user and by group 0, which OKD runs containers as with a random uid.
+# Mount a volume here, or the boards are reset to the defaults on every new container.
+RUN mkdir -p /app/data && chown bun:0 /app/data && chmod 775 /app/data
+VOLUME /app/data
 
 # Time zone data is in the image, so EVENT_START's default ("midnight today") is Swedish midnight
 ENV TZ=Europe/Stockholm \

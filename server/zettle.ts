@@ -7,9 +7,21 @@ const PRODUCTS_URL = "https://products.izettle.com/organizations/self/products";
 const SUBSCRIPTIONS_URL = "https://pusher.izettle.com/organizations/self/subscriptions";
 const PAGE_SIZE = 1000;
 
+type Presentation = { imageUrl?: string | null };
+
 export type ZettleLibraryProduct = {
-    variants: { uuid: string; name: string }[];
+    uuid: string;
+    name: string;
+    presentation?: Presentation | null;
+    imageLookupKeys?: string[];
+    variants: { uuid: string; name: string; presentation?: Presentation | null }[];
 };
+
+/** The picture a product (or variant) has in Zettle, if any */
+export function imageOf(item: { presentation?: Presentation | null; imageLookupKeys?: string[] }): string | undefined {
+    const key = item.imageLookupKeys?.[0];
+    return item.presentation?.imageUrl || (key ? `https://image.izettle.com/productimage/L/${key}` : undefined);
+}
 
 export type ZettleProduct = {
     name?: string;
@@ -125,6 +137,17 @@ export class ZettleClient {
             throw new Error(`Zettle product failed: ${res.status} ${await res.text()}`);
         }
         return (await res.json()) as ZettleLibraryProduct;
+    }
+
+    /** Every product in the library, for picking a board's products in the hub */
+    async products(): Promise<ZettleLibraryProduct[]> {
+        const res = await fetch(PRODUCTS_URL, {
+            headers: { Authorization: `Bearer ${await this.accessToken()}` },
+        });
+        if (!res.ok) {
+            throw new Error(`Zettle products failed: ${res.status} ${await res.text()}`);
+        }
+        return (await res.json()) as ZettleLibraryProduct[];
     }
 
     /** Pusher API subscriptions (webhooks) for this organisation */

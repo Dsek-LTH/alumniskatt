@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { extractRows, startPoller } from "./poller.ts";
+import { extractRows, groupsOf, startPoller, stripName } from "./poller.ts";
+import { ALUMNISKATT_TEXTS } from "./presets.ts";
 import { createStore } from "./store.ts";
 import type { ZettleClient, ZettlePurchase } from "./zettle.ts";
 
 const PRODUCT = "alumniskatt-uuid";
+const BOARD = { productUuids: [PRODUCT], groupBy: "variant" as const };
 
 const purchase = (uuid: string, products: ZettlePurchase["products"]): ZettlePurchase => ({
     purchaseUUID1: uuid,
@@ -12,7 +14,7 @@ const purchase = (uuid: string, products: ZettlePurchase["products"]): ZettlePur
     products,
 });
 
-test("keeps only alumniskatt rows and normalises the purchaser", () => {
+test("keeps only the board's products and normalises the purchaser", () => {
     const rows = extractRows(
         [
             purchase("p1", [
@@ -20,22 +22,22 @@ test("keeps only alumniskatt rows and normalises the purchaser", () => {
                 { productUuid: PRODUCT, variantUuid: "v-sexet", variantName: "Sexet", quantity: "2", unitPrice: 1500, comment: "  Kalle  Anka ", id: "1" },
             ]),
         ],
-        PRODUCT,
+        BOARD,
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ amount: 3000, variantName: "Sexet", purchaserRaw: "Kalle  Anka", purchaserKey: "kalle anka" });
+    expect(rows[0]).toMatchObject({ amount: 3000, groupName: "Sexet", purchaserRaw: "Kalle  Anka", purchaserKey: "kalle anka" });
 });
 
 test("discounts are deducted", () => {
     const rows = extractRows(
         [purchase("p1", [{ productUuid: PRODUCT, quantity: "1", unitPrice: 1500, discountValue: 500 }])],
-        PRODUCT,
+        BOARD,
     );
     expect(rows.map((r) => r.amount)).toEqual([1000]);
 });
 
 test("rows without a comment get an empty purchaser", () => {
-    const [row] = extractRows([purchase("p1", [{ productUuid: PRODUCT, quantity: "1", unitPrice: 1500 }])], PRODUCT);
+    const [row] = extractRows([purchase("p1", [{ productUuid: PRODUCT, quantity: "1", unitPrice: 1500 }])], BOARD);
     expect(row.purchaserKey).toBe("");
 });
 
@@ -50,7 +52,7 @@ test("syncs requested during a sync are coalesced into one more", async () => {
             return [];
         },
     } as unknown as ZettleClient;
-    const poller = startPoller(createStore(), zettle, { productUuid: PRODUCT, eventStart: () => "2026-10-24", intervalS: 3600 });
+    const poller = startPoller(createStore({ board: () => ({ id: "test", title: "Test", showDonors: true, theme: "dsek", texts: ALUMNISKATT_TEXTS }) }), zettle, { board: BOARD, eventStart: () => "2026-10-24", intervalS: 3600 });
     clearInterval(poller.timer);
 
     // The first sync is running; three webhook calls arrive meanwhile
@@ -63,4 +65,62 @@ test("syncs requested during a sync are coalesced into one more", async () => {
     release();
     await done;
     expect(fetches).toBe(2);
+});
+
+test("a board grouped by product ranks the products, under their names", () => {
+    const rows = extractRows(
+        [
+            purchase("p1", [
+                { productUuid: "mojito", name: "Mojito", variantUuid: "m-default", variantName: "", quantity: "1", unitPrice: 8000 },
+                { productUuid: "negroni", name: "Negroni", variantUuid: "n-big", variantName: "Stor", quantity: "1", unitPrice: 9000 },
+                { productUuid: "beer", name: "Öl", quantity: "1", unitPrice: 3000 },
+            ]),
+        ],
+        { productUuids: ["mojito", "negroni"], groupBy: "product" },
+    );
+    expect(rows.map((r) => [r.groupUuid, r.groupName, r.amount])).toEqual([
+        ["mojito", "Mojito", 8000],
+        ["negroni", "Negroni", 9000],
+    ]);
+});
+
+test("variants without a name are listed under their product's name", () => {
+    const products = [
+        { uuid: "mojito", name: "Mojito", variants: [{ uuid: "m1", name: "" }] },
+        { uuid: "skatt", name: "Alumniskatt", variants: [{ uuid: "s1", name: "Sexet" }] },
+    ];
+    expect(groupsOf(products, "variant")).toEqual([
+        { uuid: "m1", name: "Mojito", image: undefined },
+        { uuid: "s1", name: "Sexet", image: undefined },
+    ]);
+    expect(groupsOf(products, "product")).toEqual([
+        { uuid: "mojito", name: "Mojito", image: undefined },
+        { uuid: "skatt", name: "Alumniskatt", image: undefined },
+    ]);
+});
+
+test("prefixes are removed from the start of names, the longest first", () => {
+    const prefixes = ["s0 -", "s0 - Drink -"];
+    expect(stripName("s0 - Drink - Dr. No (ALKFRI)", prefixes)).toBe("Dr. No (ALKFRI)");
+    expect(stripName("S0 - Drinkmix (10kr)", prefixes)).toBe("Drinkmix (10kr)");
+    expect(stripName("Sexet", prefixes)).toBe("Sexet");
+    // A name that is nothing but the prefix keeps it
+    expect(stripName("s0 -", prefixes)).toBe("s0 -");
+});
+
+test("products bring their Zettle picture; variants only their own", () => {
+    const products = [
+        {
+            uuid: "mojito",
+            name: "Mojito",
+            presentation: { imageUrl: "https://image.izettle.com/product/m.jpeg" },
+            variants: [{ uuid: "m1", name: "Stor" }],
+        },
+        { uuid: "negroni", name: "Negroni", imageLookupKeys: ["n.jpeg"], variants: [] },
+    ];
+    expect(groupsOf(products, "product").map((g) => g.image)).toEqual([
+        "https://image.izettle.com/product/m.jpeg",
+        "https://image.izettle.com/productimage/L/n.jpeg",
+    ]);
+    expect(groupsOf(products, "variant")).toEqual([{ uuid: "m1", name: "Stor", image: undefined }]);
 });

@@ -617,7 +617,7 @@ html, body {
 .ticker-lap > :nth-child(4n + 2) .ticker-item::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg stroke='%23111' stroke-width='3' stroke-linejoin='round'%3E%3Ccircle cx='20' cy='20' r='11' fill='%23b8f35b'/%3E%3C/g%3E%3C/svg%3E"); }
 .ticker-lap > :nth-child(4n + 3) .ticker-item::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg stroke='%23111' stroke-width='3' stroke-linejoin='round'%3E%3Cpath d='M20 7 33 31H7Z' fill='%239b7bff'/%3E%3C/g%3E%3C/svg%3E"); }
 .ticker-lap > :nth-child(4n + 4) .ticker-item::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg stroke='%23111' stroke-width='3' stroke-linejoin='round'%3E%3Cpath d='M15 6h10v9h9v10h-9v9H15v-9H6V15h9Z' fill='%23b8f35b'/%3E%3C/g%3E%3C/svg%3E"); }
-.ticker-item b { color: var(--text); }
+.ticker-item b, .ticker-item strong { color: var(--text); }
 .ticker-time { margin-right: 0.3em; color: var(--faint); }
 .ticker .mini { width: 1.2em; height: 1.2em; object-fit: contain; margin: 0 0.1em; }
 
@@ -659,6 +659,10 @@ html, body {
 .celebration-name { font-family: var(--display); font-size: 2.4em; line-height: 1.05; overflow-wrap: anywhere; }
 .celebration-line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 0.3em; }
 .celebration .mini { width: 1.3em; height: 1.3em; object-fit: contain; }
+/* Product pictures from Zettle: cropped to fill, with rounded corners */
+.logo.photo,
+.mini.photo { object-fit: cover; border-radius: 0.3em; }
+.hero .logo.photo { padding: 0; border-radius: 50%; }
 
 /* Confetti bursting out of the card, each piece aimed by its --dx, --dy and --spin */
 .confetti { position: absolute; inset: 50% auto auto 50%; z-index: -1; }

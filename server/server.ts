@@ -1,11 +1,29 @@
 import { leaderboardEvents } from "./events.ts";
-import { rangeFromUrl, type RangeBoards } from "./ranges.ts";
 import type { Store } from "./store.ts";
 
 type Routes = Parameters<typeof Bun.serve>[0]["routes"];
 
 // Built by `bun run build` (Vite). During development Vite serves the app itself.
 const DIST = "web/dist";
+
+// How long a request for a board that just started syncing waits for its first sync,
+// so a screen switching boards doesn't flash up an empty one
+const READY_MS = 10_000;
+
+/** An error with the HTTP status to answer with */
+export class HttpError extends Error {
+    constructor(
+        readonly status: number,
+        message: string,
+    ) {
+        super(message);
+    }
+}
+
+export function errorResponse(e: unknown): Response {
+    const message = e instanceof Error ? e.message : String(e);
+    return Response.json({ error: message }, { status: e instanceof HttpError ? e.status : 500 });
+}
 
 /** Serves the built web app for a client-side route, e.g. /committees. */
 export async function servePage(): Promise<Response> {
@@ -16,32 +34,51 @@ export async function servePage(): Promise<Response> {
     return new Response(index);
 }
 
-/** The leaderboard API and the built web app. The demo server passes extra routes for its control panel. */
-export function startServer(store: Store, opts: { port: number; pollIntervalS: number; ranges?: RangeBoards; extraRoutes?: Routes }) {
-    // ?from=…&to=… picks a date range instead of the configured event window
-    const withStore = (handle: (store: Store) => Response) => (req: Request) => {
-        let range;
+type Opts = {
+    port: number;
+    pollIntervalS: number;
+    /** The store a request asks for, by ?board, ?from and ?to. Throws an HttpError on bad input. */
+    storeFor: (req: Request) => Store;
+    /** The store /health reports on */
+    healthStore: () => Store;
+    /** Closes event streams when it calls back, e.g. when a board changes, so screens reconnect to the new one */
+    closeStreams?: (close: () => void) => () => void;
+    /** The demo server passes extra routes for its control panel, the real one the hub's */
+    extraRoutes?: Routes;
+};
+
+/** The leaderboard API and the built web app */
+export function startServer(opts: Opts) {
+    const withStore = (handle: (store: Store) => Response) => async (req: Request) => {
         try {
-            range = rangeFromUrl(req.url);
-            return handle(range && opts.ranges ? opts.ranges.get(range) : store);
+            const store = opts.storeFor(req);
+            await store.whenReady(READY_MS);
+            return handle(store);
         } catch (e) {
-            return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: range ? 503 : 400 });
+            return errorResponse(e);
         }
     };
 
     return Bun.serve({
         port: opts.port,
         routes: {
-            // One page, three views: the app picks its mode from the path
+            // One page, several views: the app picks its mode from the path
             "/": servePage,
             "/committees": servePage,
             "/donors": servePage,
             // Switches between the two boards, for screens too small for both
             "/rotate": servePage,
+            // A specific board rather than the active one, e.g. /b/cocktails/rotate
+            "/b/:id": servePage,
+            "/b/:id/:view": servePage,
+            "/hub": servePage,
+            // The hub's preview, showing a board before it is saved
+            "/preview": servePage,
+            "/preview/:view": servePage,
             "/api/leaderboard": withStore((s) => Response.json(s.leaderboard())),
-            "/api/events": withStore((s) => leaderboardEvents(s)),
+            "/api/events": withStore((s) => leaderboardEvents(s, opts.closeStreams)),
             "/health": () => {
-                const { updatedAt, lastError } = store.leaderboard();
+                const { updatedAt, lastError } = opts.healthStore().leaderboard();
                 const ageS = updatedAt ? (Date.now() - Date.parse(updatedAt)) / 1000 : Infinity;
                 const healthy = ageS < opts.pollIntervalS * 3;
                 return Response.json({ healthy, updatedAt, lastError }, { status: healthy ? 200 : 503 });

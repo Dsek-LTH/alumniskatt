@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseBound, rangeFromUrl } from "./ranges.ts";
+import { parseBound, rangeFromUrl } from "./feeds.ts";
 
 const local = (y: number, m: number, d: number) => new Date(y, m - 1, d).toISOString();
 

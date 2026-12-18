@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { logoFor } from "./logos.ts";
+import { initials, initialsLogo, logoFor } from "./logos.ts";
 
 test("matches current Zettle variant names", () => {
     expect(logoFor("Källarmästeriet")).toBe("logos/kallarmasteriet.svg");
@@ -19,4 +19,14 @@ test("matches the old short names", () => {
 
 test("falls back to the D-sek symbol", () => {
     expect(logoFor("Styrelsen")).toBe("logos/dsek.svg");
+});
+
+test("boards without committee logos get initials", () => {
+    expect(initials("Kalle Anka")).toBe("KA");
+    expect(initials("Mojito")).toBe("MO");
+    expect(initials("Öl")).toBe("ÖL");
+    const svg = decodeURIComponent(initialsLogo("<Mojito>"));
+    expect(svg).toStartWith("data:image/svg+xml,");
+    expect(svg).toContain("&#60;M");
+    expect(initialsLogo("Mojito")).toBe(initialsLogo("Mojito"));
 });

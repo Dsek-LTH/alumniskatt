@@ -17,9 +17,11 @@ simulateActivity(auto);
 
 const port = Number(process.env.PORT || 3001);
 
-const server = startServer(sim.store, {
+const server = startServer({
     port,
     pollIntervalS: 60,
+    storeFor: () => sim.store,
+    healthStore: () => sim.store,
     extraRoutes: {
         ...demoRoutes(auto),
         "/dev": servePage,

@@ -4,10 +4,14 @@ Live leaderboard for the alumni pub. Alumni add an *alumniskatt* to their order 
 pick a committee as the product variant and give their name as the row comment. The board
 shows which committee has collected the most and who has donated the most.
 
+The same board can track other products too, such as cocktails: boards are set up in the
+hub at `/hub` (see below), and the screens show whichever board is picked there.
+
 A Bun server fetches the evening's sales from Zettle every minute, and at once when
 Zettle's webhook reports a purchase. It sums them in memory and serves a React page meant
-for the Asta screens, pushing every change to them as it happens. Nothing is stored;
-Zettle is the source of truth, so a restart just refetches.
+for the Asta screens, pushing every change to them as it happens. Sales are never stored;
+Zettle is the source of truth, so a restart just refetches. The only thing on disk is the
+hub's boards, in `data/boards.json`.
 
 ## Setup
 
@@ -41,13 +45,35 @@ Zettle tells the server about each purchase and the board updates within seconds
 `bun run webhook list` and `bun run webhook delete <uuid>` manage the subscription.
 The poll keeps running, so a missed webhook only delays a donation until the next one.
 
+## The hub
+
+`/hub` is where boards are set up. There is no login, so anyone who can reach the server
+can change them. The preview on the right shows every change as you type, before it is
+saved: on tonight's sales, the last 30 days' or made-up ones. Each board has:
+
+- a title, a theme and its own wording on the screens
+- the Zettle products whose sales count, and whether the board ranks their **variants**
+  (the committees on the alumniskatt) or the **products** themselves (one per cocktail)
+- prefixes to remove from the names, so "s0 - Drink - Mojito" shows as "Mojito"
+- committee logos or initials, and whether the donor board is shown. Names stay
+  optional: purchases without one count, but not on the donor board.
+
+*Visa på skärmarna* makes a board the one on `/`, and every screen switches within a few
+seconds. `/b/<board>` (and `/b/<board>/rotate` etc.) shows a board without making it
+active, e.g. two boards on two screens the same evening.
+
+The first start creates `data/boards.json` with an alumniskatt board on
+`ALUMNISKATT_PRODUCT_UUID` and an empty cocktail board. In Docker the boards live on a
+volume at `/app/data` (compose sets one up); on OKD, mount a PVC there, or the boards
+go back to these defaults on every new pod. The hub warns when it can't save.
+
 ## Views
 
 - `/` shows both boards, `/committees` and `/donors` show one each.
 - `/rotate` switches between the two boards every 20 seconds, for screens too small
   for both. `?interval=30` changes how often.
 - `/demo`, `/demo/committees`, `/demo/donors` and `/demo/rotate` show the same views on
-  fake data, with a donation every few seconds, for checking how the board looks on the
+  fake committees with the active board's texts, with a donation every few seconds, for checking how the board looks on the
   real screens. It starts over once the board is full, and the footer says "Demo" instead of "Live".
 - Every view is dark in the evening (18–06) and light otherwise. `?theme=dark` or
   `?theme=light` fixes the theme.
@@ -65,6 +91,14 @@ In Asta, add a `WEBSITE` item pointing at e.g. `http://<server>:3000/`.
 ## Layout
 
 - `server/` – Bun server: Zettle client, poller, in-memory store, API and demo server (`demo.ts`)
+- `server/boards.ts`, `server/hub.ts` – the boards file and the hub's API; `server/feeds.ts`
+  runs a store and poller per board and date range in use
+- `server/presets.ts` – the alumniskatt and cocktail starting points and their texts
+- `web/src/hub/` – the hub page
+- `web/src/themes/` – board themes. Each is a React component with its own markup and CSS
+  (D-sek's neobrutalism, and *Jul*: a modern Nordic Christmas with Santa's list, an
+  advent calendar and snow); `index.ts` says how to add one. Rows on a board grouped by
+  product show the product's picture from Zettle when it has one
 - `server/types.ts` – the API types, shared with the web app
 - `web/` – the leaderboard page (Vite, React, Motion)
 - `web/public/logos/` – committee logos from [Dsek-LTH/grafik](https://github.com/Dsek-LTH/grafik)

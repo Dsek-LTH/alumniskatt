@@ -29,7 +29,7 @@ test("checks the HMAC of timestamp and payload", () => {
 
 test("a signed alumniskatt purchase triggers a sync", async () => {
     const onPurchase = mock();
-    const handle = zettleWebhook({ signingKey: KEY, productUuid: PRODUCT, onPurchase });
+    const handle = zettleWebhook({ signingKey: KEY, tracks: (uuid) => uuid === PRODUCT, onPurchase });
     const message = purchase(PRODUCT);
     const res = await handle(post(message, sign(message.timestamp, message.payload)));
     expect(res.status).toBe(200);
@@ -38,7 +38,7 @@ test("a signed alumniskatt purchase triggers a sync", async () => {
 
 test("other purchases, bad signatures and test messages don't", async () => {
     const onPurchase = mock();
-    const handle = zettleWebhook({ signingKey: KEY, productUuid: PRODUCT, onPurchase });
+    const handle = zettleWebhook({ signingKey: KEY, tracks: (uuid) => uuid === PRODUCT, onPurchase });
 
     const beer = purchase("beer");
     expect((await handle(post(beer, sign(beer.timestamp, beer.payload)))).status).toBe(200);
@@ -53,7 +53,7 @@ test("other purchases, bad signatures and test messages don't", async () => {
 
 test("without a signing key, purchases are ignored", async () => {
     const onPurchase = mock();
-    const handle = zettleWebhook({ productUuid: PRODUCT, onPurchase });
+    const handle = zettleWebhook({ tracks: (uuid) => uuid === PRODUCT, onPurchase });
     const message = purchase(PRODUCT);
     expect((await handle(post(message, sign(message.timestamp, message.payload)))).status).toBe(202);
     expect(onPurchase).not.toHaveBeenCalled();

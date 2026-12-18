@@ -1,10 +1,15 @@
 import type { Donor } from "../../../server/types.ts";
 import { kr } from "../lib/format.ts";
 import type { Bump, Climb } from "../lib/hooks.ts";
+import { fill, useTexts } from "../lib/texts.tsx";
 
-// Logo paths come from our own API ("logos/kallarmasteriet.svg"), never from the till.
+// Logo paths come from our own API ("logos/kallarmasteriet.svg", or an initials badge
+// as a data: URI), never from the till.
+/** A committee logo, initials, or a product's picture from Zettle (class "photo", so themes can crop it) */
 export function Logo({ src, className = "logo" }: { src: string; className?: string }) {
-    return <img className={className} src={`/${src}`} alt="" />;
+    const photo = /^https?:/.test(src);
+    const url = photo || src.startsWith("data:") ? src : `/${src}`;
+    return <img className={photo ? `${className} photo`.trim() : className} src={url} alt="" loading="lazy" />;
 }
 
 export function Rank({ n }: { n: number }) {
@@ -23,11 +28,18 @@ export function ClimbBadge({ climb }: { climb: Climb | null }) {
 
 /** "9 st - mest till <logo> Sexmästeriet" */
 export function FavouriteLine({ donor }: { donor: Donor }) {
+    const texts = useTexts();
     return (
         <span className="sub">
-            {donor.donations} st - mest till
-            <Logo src={donor.favouriteLogo} className="mini" />
-            {donor.favourite}
+            {donor.donations} st -{" "}
+            {fill(texts.favourite, {
+                mål: (
+                    <>
+                        <Logo src={donor.favouriteLogo} className="mini" />
+                        {donor.favourite}
+                    </>
+                ),
+            })}
         </span>
     );
 }

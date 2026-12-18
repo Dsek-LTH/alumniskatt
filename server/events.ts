@@ -9,8 +9,9 @@ const encoder = new TextEncoder();
 /**
  * GET /api/events: Server-Sent Events with the whole leaderboard, sent on connect and
  * after every change, so screens update the moment a sync lands instead of on their next poll.
+ * The stream ends when `closeWhen` calls back.
  */
-export function leaderboardEvents(store: Store): Response {
+export function leaderboardEvents(store: Store, closeWhen?: (close: () => void) => () => void): Response {
     let stop = () => {};
     const stream = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -25,8 +26,17 @@ export function leaderboardEvents(store: Store): Response {
             send();
             const unsubscribe = store.subscribe(send);
             const ping = setInterval(() => write(": ping\n\n"), PING_MS);
+            // Ending the stream makes the screen's EventSource reconnect, and so pick up
+            // e.g. the board that was just made active
+            const unwatch = closeWhen?.(() => {
+                stop();
+                try {
+                    controller.close();
+                } catch {}
+            });
             stop = () => {
                 unsubscribe();
+                unwatch?.();
                 clearInterval(ping);
             };
         },

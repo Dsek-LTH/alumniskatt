@@ -9,8 +9,8 @@ const variants = [
 
 const row = (variantUuid: string, purchaser: string, amount: number, minute = 0): Row => ({
     timestamp: `2026-10-24T19:${String(minute).padStart(2, "0")}:00.000+0000`,
-    variantUuid,
-    variantName: variants.find((v) => v.uuid === variantUuid)?.name ?? "Okänt utskott",
+    groupUuid: variantUuid,
+    groupName: variants.find((v) => v.uuid === variantUuid)?.name ?? "Okänt utskott",
     purchaserRaw: purchaser,
     purchaserKey: purchaser.toLowerCase(),
     amount,
@@ -61,7 +61,7 @@ test("only the top ten donors are shown", () => {
 });
 
 test("rows for a variant no longer on the product still count, under their own name", () => {
-    const old: Row = { ...row("km", "A", 1000), variantUuid: "removed", variantName: "Skatt" };
+    const old: Row = { ...row("km", "A", 1000), groupUuid: "removed", groupName: "Skatt" };
     const board = computeLeaderboard(variants, [old]);
     expect(board.committees[0]).toMatchObject({ name: "Skatt", total: 1000 });
     expect(board.committees).toHaveLength(4);
@@ -80,4 +80,31 @@ test("recent donations are the newest first, with ids that stay the same between
 test("identical rows get different ids", () => {
     const { recent } = computeLeaderboard(variants, [row("km", "A", 1500), row("km", "A", 1500)]);
     expect(new Set(recent.map((d) => d.id)).size).toBe(2);
+});
+
+test("a group's own picture is used instead of its logo", () => {
+    const groups = [
+        { uuid: "m", name: "Mojito", image: "https://image.izettle.com/m.jpeg" },
+        { uuid: "n", name: "Negroni" },
+    ];
+    const board = computeLeaderboard(groups, [], (name) => `logo:${name}`);
+    expect(board.committees.map((c) => c.logo)).toEqual(["https://image.izettle.com/m.jpeg", "logo:Negroni"]);
+});
+
+test("groups with the same name are one row", () => {
+    const groups = [
+        { uuid: "a", name: "Drink (ALKFRI)" },
+        { uuid: "b", name: "Drink (ALKFRI)" },
+    ];
+    const row = (groupUuid: string, amount: number): Row => ({
+        groupUuid,
+        groupName: "Drink (ALKFRI)",
+        amount,
+        purchaserRaw: "",
+        purchaserKey: "",
+        timestamp: "2026-12-18T18:00:00Z",
+    });
+    const board = computeLeaderboard(groups, [row("a", 40), row("b", 60)]);
+    expect(board.committees).toHaveLength(1);
+    expect(board.committees[0]).toMatchObject({ name: "Drink (ALKFRI)", total: 100, donations: 2 });
 });

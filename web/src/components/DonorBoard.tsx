@@ -1,6 +1,7 @@
 import { AnimatePresence } from "motion/react";
 import type { Donor } from "../../../server/types.ts";
 import { sharedRanks } from "../lib/format.ts";
+import { useTexts } from "../lib/texts.tsx";
 import { EmptyHero, GhostRow } from "./empty.tsx";
 import { HeroCard } from "./HeroCard.tsx";
 import { DonorRow } from "./rows.tsx";
@@ -12,10 +13,11 @@ const LAST_RANK = 10;
 export function DonorBoard({ donors }: { donors: Donor[] }) {
     const [top, ...rest] = donors;
     const ranks = sharedRanks(donors.map((d) => d.total));
+    const texts = useTexts();
 
     return (
         <section className="board donors-board">
-            <h2>Kvällens generösaste</h2>
+            <h2>{texts.donorHeading}</h2>
 
             {top ? (
                 <HeroCard
@@ -26,7 +28,7 @@ export function DonorBoard({ donors }: { donors: Donor[] }) {
                     tiedWith={rest.filter((d) => d.total === top.total).map((d) => d.name)}
                 />
             ) : (
-                <EmptyHero title="Din plats?" sub="Köp en alumniskatt och hamna här" />
+                <EmptyHero title="Din plats?" sub={texts.donorEmpty} />
             )}
 
             <ol>

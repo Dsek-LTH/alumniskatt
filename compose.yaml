@@ -3,7 +3,13 @@ services:
   alumniskatt:
     build: .
     restart: unless-stopped
-    # ZETTLE_CLIENT_ID, ZETTLE_API_KEY, ALUMNISKATT_PRODUCT_UUID and EVENT_START (see .env.example)
+    # ZETTLE_CLIENT_ID, ZETTLE_API_KEY and EVENT_START (see .env.example)
     env_file: .env
     ports:
       - "3000:3000"
+    # The boards set up in the hub (/hub)
+    volumes:
+      - boards:/app/data
+
+volumes:
+  boards:
