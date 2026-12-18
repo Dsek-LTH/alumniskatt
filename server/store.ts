@@ -138,6 +138,11 @@ export function createStore() {
             return () => listeners.delete(listener);
         },
 
+        /** How many subscribers there are, e.g. screens connected to /api/events */
+        listenerCount() {
+            return listeners.size;
+        },
+
         leaderboard(): Leaderboard {
             return { updatedAt, lastError, ...computeLeaderboard(variants, rows) };
         },

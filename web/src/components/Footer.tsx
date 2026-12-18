@@ -1,6 +1,6 @@
 import { useNow } from "../lib/hooks.ts";
 
-export function Footer({ updatedAt, demo }: { updatedAt: string | null; demo: boolean }) {
+export function Footer({ updatedAt, label }: { updatedAt: string | null; label: string }) {
     return (
         <footer>
             <div className="steps">
@@ -14,7 +14,7 @@ export function Footer({ updatedAt, demo }: { updatedAt: string | null; demo: bo
                     <b>3</b>Säg ditt namn till bartendern
                 </span>
             </div>
-            <Status updatedAt={updatedAt} label={demo ? "Demo" : "Live"} />
+            <Status updatedAt={updatedAt} label={label} />
         </footer>
     );
 }

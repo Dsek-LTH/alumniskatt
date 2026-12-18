@@ -51,6 +51,11 @@ The poll keeps running, so a missed webhook only delays a donation until the nex
   real screens. It starts over once the board is full, and the footer says "Demo" instead of "Live".
 - Every view is dark in the evening (18–06) and light otherwise. `?theme=dark` or
   `?theme=light` fixes the theme.
+- `?from=2026-11-14&to=2026-11-15` shows sales in that date range (both days included,
+  Swedish time) instead of the configured event window. Without `?to` it runs until now,
+  and `?from=2026-11-14&to=2026-11-14` is that one day. Full date-times such as
+  `2026-11-14T18:00` work too. The footer shows the range instead of "Live". The server
+  syncs a range only while someone is looking at it.
 
 Each new donation is shown in a banner across the screen for a few seconds, and the
 latest ones scroll by in the *Senaste* band above the footer.

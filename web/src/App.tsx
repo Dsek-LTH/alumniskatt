@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Leaderboard, type Mode } from "./components/Leaderboard.tsx";
+import { Leaderboard, type Mode, type Range } from "./components/Leaderboard.tsx";
 import { useNow } from "./lib/hooks.ts";
 
 // Only loaded on /dev, so the TV page never downloads it
@@ -26,7 +26,10 @@ function Board({ view, demo }: { view: string; demo: boolean }) {
     // Under /demo the same views show simulated donations instead of Zettle's.
     // ?refresh=1 polls every second, which the dev panel's preview uses.
     // ?theme=light or ?theme=dark picks a theme; by default it is dark in the evening.
+    // ?from=2026-11-14&to=2026-11-15 shows that date range (both days included) instead
+    // of the configured event window; without ?to it runs until now.
     const params = new URLSearchParams(location.search);
+    const range = rangeOf(params);
     const refreshS = Number(params.get("refresh")) || 15;
     const intervalS = Number(params.get("interval")) || 20;
     useTheme(params.get("theme"));
@@ -34,7 +37,18 @@ function Board({ view, demo }: { view: string; demo: boolean }) {
     const fixed: Mode = view === "committees" || view === "donors" ? view : "both";
     const mode = useRotatingMode(view === "rotate", intervalS * 1000) ?? fixed;
 
-    return <Leaderboard mode={mode} demo={demo} refreshMs={refreshS * 1000} />;
+    return <Leaderboard mode={mode} demo={demo} refreshMs={refreshS * 1000} range={range} />;
+}
+
+/** The ?from and ?to params, passed on to the API as they are, or null */
+function rangeOf(params: URLSearchParams): Range | null {
+    const from = params.get("from");
+    const to = params.get("to");
+    if (!from && !to) return null;
+    const query = new URLSearchParams();
+    if (from) query.set("from", from);
+    if (to) query.set("to", to);
+    return { query: query.toString(), label: to && to !== from ? `${from ?? ""}–${to}` : (from ?? to)! };
 }
 
 /** Alternates between the two boards while `enabled`, otherwise null */

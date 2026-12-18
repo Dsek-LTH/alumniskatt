@@ -1,4 +1,5 @@
 import { leaderboardEvents } from "./events.ts";
+import { rangeFromUrl, type RangeBoards } from "./ranges.ts";
 import type { Store } from "./store.ts";
 
 type Routes = Parameters<typeof Bun.serve>[0]["routes"];
@@ -16,7 +17,18 @@ export async function servePage(): Promise<Response> {
 }
 
 /** The leaderboard API and the built web app. The demo server passes extra routes for its control panel. */
-export function startServer(store: Store, opts: { port: number; pollIntervalS: number; extraRoutes?: Routes }) {
+export function startServer(store: Store, opts: { port: number; pollIntervalS: number; ranges?: RangeBoards; extraRoutes?: Routes }) {
+    // ?from=…&to=… picks a date range instead of the configured event window
+    const withStore = (handle: (store: Store) => Response) => (req: Request) => {
+        let range;
+        try {
+            range = rangeFromUrl(req.url);
+            return handle(range && opts.ranges ? opts.ranges.get(range) : store);
+        } catch (e) {
+            return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: range ? 503 : 400 });
+        }
+    };
+
     return Bun.serve({
         port: opts.port,
         routes: {
@@ -26,8 +38,8 @@ export function startServer(store: Store, opts: { port: number; pollIntervalS: n
             "/donors": servePage,
             // Switches between the two boards, for screens too small for both
             "/rotate": servePage,
-            "/api/leaderboard": () => Response.json(store.leaderboard()),
-            "/api/events": () => leaderboardEvents(store),
+            "/api/leaderboard": withStore((s) => Response.json(s.leaderboard())),
+            "/api/events": withStore((s) => leaderboardEvents(s)),
             "/health": () => {
                 const { updatedAt, lastError } = store.leaderboard();
                 const ageS = updatedAt ? (Date.now() - Date.parse(updatedAt)) / 1000 : Infinity;

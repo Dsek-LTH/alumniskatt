@@ -10,11 +10,16 @@ import { Ticker } from "./Ticker.tsx";
 
 export type Mode = "both" | "committees" | "donors";
 
-type Props = { mode: Mode; demo: boolean; refreshMs: number };
+/** A date range from the URL: the query string for the API, and how the footer shows it */
+export type Range = { query: string; label: string };
 
-export function Leaderboard({ mode, demo, refreshMs }: Props) {
+type Props = { mode: Mode; demo: boolean; refreshMs: number; range: Range | null };
+
+export function Leaderboard({ mode, demo, refreshMs, range }: Props) {
     const api = demo ? "/demo/api" : "/api";
-    const data = useLeaderboard(`${api}/leaderboard`, `${api}/events`, refreshMs);
+    // The demo has no history, so it ignores the range
+    const query = range && !demo ? `?${range.query}` : "";
+    const data = useLeaderboard(`${api}/leaderboard${query}`, `${api}/events${query}`, refreshMs);
     const celebrating = useCelebration(data?.recent);
     const ref = useRef<HTMLDivElement>(null);
     useFitToScreen(ref, [data, mode]);
@@ -29,7 +34,7 @@ export function Leaderboard({ mode, demo, refreshMs }: Props) {
                     {data && mode !== "committees" && <DonorBoard donors={data.donors} />}
                 </main>
                 <Ticker recent={data?.recent ?? []} />
-                <Footer updatedAt={data?.updatedAt ?? null} demo={demo} />
+                <Footer updatedAt={data?.updatedAt ?? null} label={demo ? "Demo" : (range?.label ?? "Live")} />
                 <Celebration donation={celebrating} />
             </div>
         </MotionConfig>

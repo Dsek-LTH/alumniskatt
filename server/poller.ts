@@ -49,15 +49,16 @@ export async function syncOnce(
 export function startPoller(
     store: Store,
     zettle: ZettleClient,
-    opts: { productUuid: string; eventStart: () => string; eventEnd?: string; intervalS: number },
+    opts: { productUuid: string; eventStart: () => string; eventEnd?: string; intervalS: number; label?: string },
 ) {
+    const tag = opts.label ? `[poller ${opts.label}]` : "[poller]";
     const run = async () => {
         try {
             const count = await syncOnce(store, zettle, { ...opts, eventStart: opts.eventStart() });
-            console.log(`[poller] ${new Date().toISOString()} synced ${count} alumniskatt row(s)`);
+            console.log(`${tag} ${new Date().toISOString()} synced ${count} alumniskatt row(s)`);
         } catch (e) {
             const message = e instanceof Error ? e.message : String(e);
-            console.error(`[poller] ${message}`);
+            console.error(`${tag} ${message}`);
             store.markError(message);
         }
     };
