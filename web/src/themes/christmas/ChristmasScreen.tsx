@@ -81,6 +81,9 @@ export default function ChristmasScreen({ data, mode, label, celebrating, rootRe
 
 /* ---------- scenery ---------- */
 
+/** Up to this many waiting products are shown as cards */
+const FEW = 6;
+
 /** A flat forest of firs along the bottom: [left %, height %, width %] */
 const FIRS = [
     [2, 55, 4], [5, 80, 5.5], [9, 45, 3.5], [14, 65, 4.5], [21, 40, 3], [27, 70, 5], [31, 50, 3.5],
@@ -185,11 +188,12 @@ function NiceList({ committees }: { committees: Committee[] }) {
                         </AnimatePresence>
                     </ol>
                 ) : (
-                    <ul className="xm-waiting">
+                    // A few, e.g. some drinks, are shown as cards with big pictures
+                    <ul className="xm-waiting" data-few={committees.length <= FEW || undefined}>
                         {committees.map((c) => (
                             <li key={c.name}>
                                 <Logo src={c.logo} />
-                                {c.name}
+                                <span>{c.name}</span>
                             </li>
                         ))}
                     </ul>

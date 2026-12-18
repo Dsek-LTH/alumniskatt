@@ -38,8 +38,8 @@ function Board({ view, demo, board, preview }: { view: string; demo: boolean; bo
     const fixed: Mode = view === "committees" || view === "donors" ? view : "both";
     const mode = useRotatingMode(view === "rotate", intervalS * 1000) ?? fixed;
 
-    // The hub's preview takes ?demo=1 for simulated sales
-    if (preview) return <PreviewLeaderboard mode={mode} demo={params.get("demo") === "1"} range={range} />;
+    // The hub's preview takes ?sim=1 for the sales simulated in the hub
+    if (preview) return <PreviewLeaderboard mode={mode} sim={params.get("sim") === "1"} range={range} />;
     return <Leaderboard mode={mode} demo={demo} refreshMs={refreshS * 1000} range={range} board={board} />;
 }
 

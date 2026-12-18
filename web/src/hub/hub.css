@@ -278,6 +278,14 @@
 .hub .segmented { display: flex; padding: 2px; border-radius: 9px; background: #00000010; }
 .hub .segmented button { padding: 4px 10px; border: none; border-radius: 7px; background: transparent; color: var(--hub-muted); white-space: nowrap; }
 .hub .segmented button[aria-pressed="true"] { color: var(--hub-text); background: var(--hub-card); box-shadow: 0 1px 2px #00000026; }
+/* Simulated sales: a row of controls above the preview */
+.hub-sim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border: 1px dashed var(--hub-line); border-radius: 10px; background: var(--hub-card); }
+.hub-sim select { max-width: 240px; padding: 7px 8px; border: 1px solid var(--hub-line); border-radius: 8px; font: inherit; background: var(--hub-card); }
+.hub .hub-sim-name { width: 190px; }
+.hub-sim-amount { display: inline-flex; align-items: center; gap: 4px; color: var(--hub-muted); }
+.hub .hub-sim-amount input { width: 80px; }
+.hub-sim .hub-hint { margin-left: auto; }
+
 .hub-preview main { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .hub-preview-note { color: var(--hub-muted); font-size: 12.5px; }
 .hub-preview-note a { margin-left: 8px; color: var(--hub-accent); }

@@ -77,6 +77,9 @@ export type Leaderboard = {
     recent: Donation[];
 };
 
+/** A made-up sale in the hub's preview: `row` is the row's name as the board shows it */
+export type SimulatedSale = { row: string; name: string; amountKr: number; at: string };
+
 /** GET /api/hub: every board, and the one shown on / */
 export type HubState = { active: string; boards: BoardConfig[] };
 

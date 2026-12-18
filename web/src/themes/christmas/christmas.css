@@ -362,6 +362,35 @@
 .xm-waiting li { display: flex; align-items: center; gap: 0.5em; min-width: 0; overflow-wrap: anywhere; }
 .xm-waiting .logo { width: 1.3em; height: 1.3em; flex: none; object-fit: contain; filter: grayscale(1); opacity: 0.6; }
 .xm-waiting .logo.photo { border-radius: 0.3em; object-fit: cover; }
+/* A few, e.g. some drinks: big pictures in colour, the names underneath */
+.xm-waiting[data-few] {
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: calc(var(--u) * 2);
+    margin-top: calc(var(--u) * 1);
+    font-size: 1.15em;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--text);
+}
+.xm-waiting[data-few] li {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 0.7em;
+    text-align: center;
+    /* Whole words, unless one is too long for the column */
+    overflow-wrap: break-word;
+    hyphens: manual;
+}
+.xm-waiting[data-few] .logo {
+    width: 100%;
+    max-width: 6em;
+    height: auto;
+    aspect-ratio: 1;
+    filter: none;
+    opacity: 1;
+    border-radius: 0.9em;
+}
+.xm-waiting[data-few] .logo.photo { max-width: none; object-fit: cover; box-shadow: var(--shadow); }
 
 /* The committees at 0 kr get coal in their stocking */
 .xm-coal {
@@ -676,6 +705,7 @@
 
 @media (max-aspect-ratio: 6/5), (max-width: 800px) {
     .xmas main { grid-template-columns: minmax(0, 1fr); }
+    .xm-waiting[data-few] { font-size: 0.95em; gap: calc(var(--u) * 1.2); }
     .xmas,
     .xmas[data-mode] { --u0: min(1vh, 2.2vw); --u: max(7px, calc(var(--u0) * var(--fit))); }
     .xmas h1 { font-size: min(calc(var(--u) * 8), 8vw); }

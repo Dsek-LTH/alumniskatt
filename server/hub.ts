@@ -3,13 +3,19 @@
 
 import { parseBoard, type Boards } from "./boards.ts";
 import { boardView, rangeFromUrl, type Feeds } from "./feeds.ts";
-import { bySwedishName } from "./store.ts";
+import { initialsLogo, logoFor } from "./logos.ts";
+import { stripName } from "./names.ts";
+import { groupsOf, purchaserKey } from "./poller.ts";
+import { bySwedishName, computeLeaderboard, type Row } from "./store.ts";
 import { errorResponse, HttpError } from "./server.ts";
-import type { BoardConfig, HubProduct } from "./types.ts";
-import { imageOf, type ZettleClient } from "./zettle.ts";
+import type { BoardConfig, HubProduct, Leaderboard, SimulatedSale } from "./types.ts";
+import { imageOf, type ZettleClient, type ZettleLibraryProduct } from "./zettle.ts";
 
 // How long a change waits for the board's first sync before the screens switch to it
 const WARM_UP_MS = 10_000;
+// Simulated sales refetch a product from Zettle at most this often
+const PRODUCT_CACHE_MS = 60_000;
+const MAX_SIMULATED_SALES = 2000;
 
 const lastSegment = (req: Request) => decodeURIComponent(new URL(req.url).pathname.split("/").at(-1) ?? "");
 
@@ -32,6 +38,17 @@ async function body(req: Request): Promise<unknown> {
 export function hubRoutes({ boards, feeds, zettle }: { boards: Boards; feeds: Feeds; zettle: ZettleClient }) {
     /** Starts syncing `board`'s event window and waits for the first sync, so screens never switch to an empty board */
     const warmUp = (board: BoardConfig) => feeds.get(board, null).whenReady(WARM_UP_MS);
+
+    // Products by uuid, for simulating sales without asking Zettle on every click
+    const products = new Map<string, { at: number; product: Promise<ZettleLibraryProduct> }>();
+    function product(uuid: string): Promise<ZettleLibraryProduct> {
+        const hit = products.get(uuid);
+        if (hit && Date.now() - hit.at < PRODUCT_CACHE_MS) return hit.product;
+        const product = zettle.product(uuid).then((p) => ({ ...p, uuid }));
+        product.catch(() => products.delete(uuid));
+        products.set(uuid, { at: Date.now(), product });
+        return product;
+    }
 
     return {
         "/api/hub": { GET: json(() => boards.state()) },
@@ -63,6 +80,40 @@ export function hubRoutes({ boards, feeds, zettle }: { boards: Boards; feeds: Fe
             }),
         },
 
+        // The board as it is being edited, on made-up sales from the hub: its own rows
+        // (products or variants, with their names and pictures) and nothing from Zettle's
+        // sales. The hub keeps the sales, so nothing is stored here.
+        "/api/hub/simulate": {
+            POST: json(async (req): Promise<Leaderboard> => {
+                const input = (await body(req)) as { board?: Record<string, unknown>; sales?: unknown };
+                const draft = parseBoard({ ...input.board, id: "preview", title: String(input.board?.title ?? "").trim() || "…" });
+                const sales = parseSales(input.sales);
+                const clean = (name: string) => stripName(name, draft.stripPrefixes);
+                const groups = groupsOf(await Promise.all(draft.productUuids.map(product)), draft.groupBy).map((g) => ({
+                    ...g,
+                    name: clean(g.name),
+                }));
+                const rows: Row[] = sales.map((s) => {
+                    const group = groups.find((g) => g.name.toLowerCase() === s.row.toLowerCase());
+                    return {
+                        timestamp: s.at,
+                        groupUuid: group?.uuid ?? `simulated:${s.row}`,
+                        groupName: group?.name ?? s.row,
+                        purchaserRaw: s.name.trim(),
+                        purchaserKey: purchaserKey(s.name),
+                        amount: Math.round(s.amountKr * 100),
+                    };
+                });
+                const logo = draft.logos ? logoFor : initialsLogo;
+                return {
+                    board: boardView({ ...draft, id: String(input.board?.id ?? "preview") }),
+                    updatedAt: new Date().toISOString(),
+                    lastError: null,
+                    ...computeLeaderboard(groups, rows, logo),
+                };
+            }),
+        },
+
         "/api/hub/boards/:id": {
             PUT: json(async (req) => {
                 const board = parseBoard(await body(req));
@@ -90,4 +141,19 @@ export function hubRoutes({ boards, feeds, zettle }: { boards: Boards; feeds: Fe
             }),
         },
     };
+}
+
+function parseSales(input: unknown): SimulatedSale[] {
+    if (input === undefined) return [];
+    if (!Array.isArray(input) || input.length > MAX_SIMULATED_SALES) {
+        throw new HttpError(400, `sales must be a list of at most ${MAX_SIMULATED_SALES} sales`);
+    }
+    return input.map((s: Partial<SimulatedSale>) => {
+        const amountKr = Number(s?.amountKr);
+        if (typeof s?.row !== "string" || !s.row.trim() || !(amountKr > 0) || amountKr > 100_000) {
+            throw new HttpError(400, "Each sale needs a row and an amount above 0 kr");
+        }
+        const at = typeof s.at === "string" && !Number.isNaN(Date.parse(s.at)) ? new Date(s.at).toISOString() : new Date().toISOString();
+        return { row: s.row.trim(), name: typeof s.name === "string" ? s.name.slice(0, 80) : "", amountKr, at };
+    });
 }

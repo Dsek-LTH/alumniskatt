@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { stripName } from "../../../server/names.ts";
 import { PRESETS, type Preset } from "../../../server/presets.ts";
-import type { BoardConfig, GroupBy, HubProduct, HubResult, HubState, Texts } from "../../../server/types.ts";
+import type { BoardConfig, GroupBy, HubProduct, HubResult, HubState, Leaderboard, SimulatedSale, Texts } from "../../../server/types.ts";
 import type { PreviewMessage } from "../components/Leaderboard.tsx";
 import { Preview, SCREENS, Segmented } from "../dev/controls.tsx";
 import { THEMES } from "../themes/index.ts";
@@ -242,7 +242,7 @@ export default function Hub() {
                 )}
             </section>
 
-            <PreviewPane draft={draft} />
+            <PreviewPane draft={draft} products={products} />
         </div>
     );
 }
@@ -567,7 +567,11 @@ function ProductPicker({
         [products, query, chosen],
     );
 
-    const add = (uuids: string[]) => onChange([...chosen.map((p) => p.uuid), ...uuids]);
+    // Adding clears the search, ready for the next one
+    const add = (uuids: string[]) => {
+        onChange([...chosen.map((p) => p.uuid), ...uuids]);
+        setSearch("");
+    };
     const remove = (uuid: string) => onChange(chosen.filter((p) => p.uuid !== uuid).map((p) => p.uuid));
 
     return (
@@ -778,7 +782,7 @@ const VIEWS = [
 const DATA = [
     { value: "tonight", label: "Ikväll" },
     { value: "month", label: "30 dagar" },
-    { value: "demo", label: "Exempel" },
+    { value: "sim", label: "Simulera" },
 ] as const;
 const LIGHT = [
     { value: "dark", label: "Kväll" },
@@ -789,7 +793,7 @@ type DataSource = (typeof DATA)[number]["value"];
 
 function previewUrl(view: string, data: DataSource, light: string): string {
     const params = new URLSearchParams({ theme: light });
-    if (data === "demo") params.set("demo", "1");
+    if (data === "sim") params.set("sim", "1");
     if (data === "month") {
         const from = new Date(Date.now() - 30 * 86_400_000);
         params.set("from", from.toLocaleDateString("sv-SE"));
@@ -797,24 +801,25 @@ function previewUrl(view: string, data: DataSource, light: string): string {
     return `/preview${view ? `/${view}` : ""}?${params}`;
 }
 
-function PreviewPane({ draft }: { draft: Draft | null }) {
+function PreviewPane({ draft, products }: { draft: Draft | null; products: HubProduct[] | null }) {
     const [view, setView] = useState("");
     const [data, setData] = useState<DataSource>("tonight");
     const [light, setLight] = useState("dark");
     const [screen, setScreen] = useState<readonly [number, number]>(SCREENS[0].value);
     const frame = useRef<HTMLIFrameElement>(null);
     const board = draft?.board ?? null;
+    const simulation = useSimulation(data === "sim" ? board : null);
 
-    // Sends the draft on every change, and again when the preview (re)loads
-    const latest = useRef(board);
-    latest.current = board;
+    // Sends the draft (and the simulated board) on every change, and again when the
+    // preview (re)loads
+    const latest = useRef({ board, simulated: simulation.data });
+    latest.current = { board, simulated: simulation.data };
     const post = () => {
-        if (latest.current) {
-            const message: PreviewMessage = { type: "hub-preview", board: latest.current };
-            frame.current?.contentWindow?.postMessage(message, location.origin);
-        }
+        const send = (message: PreviewMessage) => frame.current?.contentWindow?.postMessage(message, location.origin);
+        if (latest.current.board) send({ type: "hub-preview", board: latest.current.board });
+        if (latest.current.simulated) send({ type: "hub-preview-sim", data: latest.current.simulated });
     };
-    useEffect(post, [board]);
+    useEffect(post, [board, simulation.data]);
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
             if (e.origin === location.origin && e.data?.type === "hub-preview-ready") post();
@@ -834,6 +839,7 @@ function PreviewPane({ draft }: { draft: Draft | null }) {
                 <Segmented items={LIGHT} value={light} onChange={setLight} />
                 <Segmented items={SCREENS} value={screen} onChange={setScreen} />
             </div>
+            {board && data === "sim" && <SimulationBar board={board} products={products} simulation={simulation} />}
             {board ? (
                 <Preview
                     url={url}
@@ -841,8 +847,8 @@ function PreviewPane({ draft }: { draft: Draft | null }) {
                     frameRef={frame}
                     bar={
                         <p className="hub-preview-note">
-                            {data === "demo"
-                                ? "Påhittade köp, med tavlans texter och tema."
+                            {data === "sim"
+                                ? "Påhittade köp som du lägger till här. Inget skickas till Zettle."
                                 : data === "month"
                                   ? "Riktiga köp de senaste 30 dagarna."
                                   : "Riktiga köp ikväll."}{" "}
@@ -859,5 +865,114 @@ function PreviewPane({ draft }: { draft: Draft | null }) {
                 <p className="hub-empty">Välj en tavla.</p>
             )}
         </section>
+    );
+}
+
+/* ---------- simulated sales ---------- */
+
+const SIM_NAMES = ["Kalle Anka", "Kajsa Anka", "Musse Pigg", "Mimmi Pigg", "Långben", "Joakim von Anka", "Klarabella", "Knatte", ""];
+
+type Simulation = ReturnType<typeof useSimulation>;
+
+/**
+ * Sales made up in the hub, and the board on them as the server works it out. They
+ * start over when the board's rows change, e.g. other products.
+ */
+function useSimulation(board: BoardConfig | null) {
+    const [sales, setSales] = useState<SimulatedSale[]>([]);
+    const [data, setData] = useState<Leaderboard | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const rowsKey = board && JSON.stringify([board.id, board.productUuids, board.groupBy, board.stripPrefixes, board.logos]);
+    const latest = useRef(board);
+    latest.current = board;
+
+    useEffect(() => setSales([]), [rowsKey]);
+    useEffect(() => {
+        if (!rowsKey) return setData(null);
+        let cancelled = false;
+        call<Leaderboard>("POST", "/api/hub/simulate", { board: latest.current, sales })
+            .then((d) => !cancelled && (setData(d), setError(null)))
+            .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
+        return () => {
+            cancelled = true;
+        };
+    }, [rowsKey, sales]);
+
+    return {
+        sales,
+        data,
+        error,
+        add: (...more: SimulatedSale[]) => setSales((s) => [...s, ...more]),
+        reset: () => setSales([]),
+    };
+}
+
+function SimulationBar({ board, products, simulation }: { board: BoardConfig; products: HubProduct[] | null; simulation: Simulation }) {
+    const chosen = board.productUuids.map((uuid) => products?.find((p) => p.uuid === uuid)).filter((p) => p !== undefined);
+    const rows = [...new Set(rowNames(board, chosen))];
+    const [row, setRow] = useState("");
+    const [name, setName] = useState("");
+    const [amount, setAmount] = useState(board.groupBy === "product" ? 50 : 15);
+    const picked = rows.includes(row) ? row : (rows[0] ?? "");
+    const total = simulation.sales.reduce((sum, s) => sum + s.amountKr, 0);
+
+    const sale = (r: string, n: string, kr: number): SimulatedSale => ({ row: r, name: n, amountKr: kr, at: new Date().toISOString() });
+    const pick = <T,>(items: T[]) => items[Math.floor(Math.random() * items.length)]!;
+    const random = () => {
+        // A little apart in time, so they show up in order in "Senaste"
+        const now = Date.now();
+        simulation.add(
+            ...Array.from({ length: 5 }, (_, i) => ({
+                ...sale(pick(rows), pick(SIM_NAMES), pick([amount, amount, amount * 2, amount * 3])),
+                at: new Date(now - (4 - i) * 1000).toISOString(),
+            })),
+        );
+    };
+
+    if (rows.length === 0) {
+        return <div className="hub-sim hub-hint">Välj produkter till tavlan för att kunna simulera köp.</div>;
+    }
+
+    return (
+        <form
+            className="hub-sim"
+            onSubmit={(e) => {
+                e.preventDefault();
+                if (amount > 0) simulation.add(sale(picked, name, amount));
+            }}
+        >
+            <select value={picked} onChange={(e) => setRow(e.target.value)} aria-label="Rad">
+                {rows.map((r) => (
+                    <option key={r}>{r}</option>
+                ))}
+            </select>
+            <input
+                className="hub-sim-name"
+                placeholder={board.showDonors ? "Namn (valfritt)" : "Namn (syns inte, givartavlan är av)"}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                aria-label="Namn"
+            />
+            <label className="hub-sim-amount">
+                <input type="number" min={1} max={100000} value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
+                kr
+            </label>
+            <button type="submit" className="primary">
+                Sälj
+            </button>
+            <button type="button" onClick={random}>
+                Slumpa 5 köp
+            </button>
+            <button type="button" className="quiet" disabled={simulation.sales.length === 0} onClick={simulation.reset}>
+                Börja om
+            </button>
+            <span className="hub-hint">
+                {simulation.error
+                    ? `Det gick inte: ${simulation.error}`
+                    : simulation.sales.length === 0
+                      ? "Inga köp än"
+                      : `${simulation.sales.length} köp · ${total.toLocaleString("sv-SE")} kr`}
+            </span>
+        </form>
     );
 }

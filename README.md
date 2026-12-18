@@ -49,7 +49,7 @@ The poll keeps running, so a missed webhook only delays a donation until the nex
 
 `/hub` is where boards are set up. There is no login, so anyone who can reach the server
 can change them. The preview on the right shows every change as you type, before it is
-saved: on tonight's sales, the last 30 days' or made-up ones. Each board has:
+saved: on tonight's sales, the last 30 days', or sales you simulate there (they never reach Zettle). Each board has:
 
 - a title, a theme and its own wording on the screens
 - the Zettle products whose sales count, and whether the board ranks their **variants**

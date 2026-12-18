@@ -400,6 +400,15 @@ html, body {
 }
 .contenders li { display: flex; align-items: center; gap: 0.5em; min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
 .contenders .logo { flex: none; }
+/* A few contenders, e.g. some drinks: cards with big pictures */
+.contenders ul[data-few] { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 1em; font-size: 1.2em; line-height: 1.2; }
+/* Whole words, unless one is too long for the card */
+.contenders ul[data-few] li { flex-direction: column; justify-content: flex-start; gap: 0.5em; text-align: center; overflow-wrap: break-word; hyphens: manual; }
+@media (max-aspect-ratio: 6/5), (max-width: 800px) {
+    .contenders ul[data-few] { font-size: 1em; }
+}
+.contenders ul[data-few] .logo { width: 100%; max-width: 5.5em; height: auto; aspect-ratio: 1; padding: 0.4em; border: 3px solid var(--line); background: var(--card); }
+.contenders ul[data-few] .logo.photo { padding: 0; object-fit: cover; border-radius: 0; }
 
 .ghost {
     display: grid;
@@ -584,7 +593,8 @@ html, body {
     background: var(--card);
     border: 2px solid var(--line);
 }
-.ticker strong {
+/* The "Senaste" label; not bold text in the items, such as **bli först!** */
+.ticker > strong {
     flex: none;
     display: grid;
     place-items: center;
@@ -620,7 +630,8 @@ html, body {
 .ticker-lap > :nth-child(4n + 2) .ticker-item::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg stroke='%23111' stroke-width='3' stroke-linejoin='round'%3E%3Ccircle cx='20' cy='20' r='11' fill='%23b8f35b'/%3E%3C/g%3E%3C/svg%3E"); }
 .ticker-lap > :nth-child(4n + 3) .ticker-item::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg stroke='%23111' stroke-width='3' stroke-linejoin='round'%3E%3Cpath d='M20 7 33 31H7Z' fill='%239b7bff'/%3E%3C/g%3E%3C/svg%3E"); }
 .ticker-lap > :nth-child(4n + 4) .ticker-item::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg stroke='%23111' stroke-width='3' stroke-linejoin='round'%3E%3Cpath d='M15 6h10v9h9v10h-9v9H15v-9H6V15h9Z' fill='%23b8f35b'/%3E%3C/g%3E%3C/svg%3E"); }
-.ticker-item b, .ticker-item strong { color: var(--text); }
+.ticker-item b { color: var(--text); }
+.ticker-item strong { padding: 0 0.4em; font-size: 0.85em; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); background: var(--dsek); }
 .ticker-time { margin-right: 0.3em; color: var(--faint); }
 .ticker .mini { width: 1.2em; height: 1.2em; object-fit: contain; margin: 0 0.1em; }
 

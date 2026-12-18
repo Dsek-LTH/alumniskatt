@@ -17,16 +17,19 @@ export function EmptyHero({ title, sub }: { title: string; sub: string }) {
     );
 }
 
+/** Up to this many contenders are shown as cards with big pictures, e.g. some drinks */
+const FEW = 6;
+
 /** Every committee lined up before the first donation */
 export function Contenders({ committees }: { committees: Committee[] }) {
     return (
         <div className="contenders">
             <strong>I startblocken</strong>
-            <ul>
+            <ul data-few={committees.length <= FEW || undefined}>
                 {committees.map((c) => (
                     <li key={c.name}>
                         <Logo src={c.logo} />
-                        {c.name}
+                        <span>{c.name}</span>
                     </li>
                 ))}
             </ul>

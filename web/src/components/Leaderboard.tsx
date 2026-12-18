@@ -28,20 +28,22 @@ export function Leaderboard({ mode, demo, refreshMs, range, board }: Props) {
     return <Screen key={data?.board.id ?? ""} data={data} mode={mode} label={demo ? "Demo" : (range?.label ?? "Live")} />;
 }
 
-/** What the hub posts to its preview (/preview): the board as it is being edited */
-export type PreviewMessage = { type: "hub-preview"; board: BoardConfig };
+/**
+ * What the hub posts to its preview (/preview): the board as it is being edited, and
+ * with ?sim=1 the board on the sales simulated in the hub
+ */
+export type PreviewMessage = { type: "hub-preview"; board: BoardConfig } | { type: "hub-preview-sim"; data: Data };
 
 /**
  * /preview, inside the hub: the board the hub posts, unsaved, on real sales (worked out
- * by the server for its products) or, with `demo`, on the demo's simulated ones
+ * by the server for its products) or, with `sim`, on the sales simulated in the hub
  */
-export function PreviewLeaderboard({ mode, demo, range }: { mode: Mode; demo: boolean; range: Range | null }) {
-    const draft = usePreviewDraft();
-    const real = usePreviewData(demo ? null : draft, range);
-    const simulated = useLeaderboard("/demo/api/leaderboard", "/demo/api/events", 15_000, demo);
-    const data = demo ? simulated && draft && { ...simulated, board: view(draft) } : real;
+export function PreviewLeaderboard({ mode, sim, range }: { mode: Mode; sim: boolean; range: Range | null }) {
+    const { draft, simulated } = usePreviewDraft();
+    const real = usePreviewData(sim ? null : draft, range);
+    const data = sim ? simulated && draft && { ...simulated, board: view(draft) } : real;
     // A new set of products is a new board: start over rather than celebrating its sales
-    const key = demo || !draft ? "preview" : dataKey(draft);
+    const key = !draft ? "preview" : `${sim ? "sim" : "real"}|${dataKey(draft)}`;
     // Until the hub has sent the board, its theme isn't known: show nothing rather than
     // flashing the default theme. While the numbers load, the draft's theme is used.
     if (!draft) return null;
@@ -84,19 +86,22 @@ function useBoardLook(data: Data | null, theme: string) {
     }, [theme]);
 }
 
-/** The board the hub posts while it is being edited */
-function usePreviewDraft(): BoardConfig | null {
+/** The board the hub posts while it is being edited, and the board on its simulated sales */
+function usePreviewDraft(): { draft: BoardConfig | null; simulated: Data | null } {
     const [draft, setDraft] = useState<BoardConfig | null>(null);
+    const [simulated, setSimulated] = useState<Data | null>(null);
     useEffect(() => {
         const onMessage = (e: MessageEvent<PreviewMessage>) => {
-            if (e.origin === location.origin && e.data?.type === "hub-preview") setDraft(e.data.board);
+            if (e.origin !== location.origin) return;
+            if (e.data?.type === "hub-preview") setDraft(e.data.board);
+            if (e.data?.type === "hub-preview-sim") setSimulated(e.data.data);
         };
         addEventListener("message", onMessage);
         // Tells the hub the preview is ready for the draft
         parent.postMessage({ type: "hub-preview-ready" }, location.origin);
         return () => removeEventListener("message", onMessage);
     }, []);
-    return draft;
+    return { draft, simulated };
 }
 
 const PREVIEW_REFRESH_MS = 15_000;
