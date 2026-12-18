@@ -271,7 +271,10 @@ html, body {
 }
 
 /* position: relative so rows leaving the list (popLayout) are placed within it */
-.board ol { position: relative; list-style: none; padding: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 0.9); }
+.board ol { position: relative; list-style: none; padding: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 0.9 * var(--grow, 1)); }
+/* A short list, e.g. a few drinks, is drawn bigger, pictures and all: up to 1.8 times
+   for 5 rows or fewer, back to normal at 10. --count is set on the committees' list. */
+.committees-board ol { --grow: clamp(1, calc(9 / max(var(--count, 99), 1)), 1.8); font-size: calc(1em * var(--grow)); }
 
 .board li { position: relative; isolation: isolate; }
 

@@ -37,8 +37,9 @@ export function CommitteeBoard({ committees }: { committees: Committee[] }) {
                 </>
             )}
 
-            {/* Rows per column when the single-board view splits the list in two */}
-            <ol style={{ "--rows": Math.max(1, Math.ceil(rest.length / 2)) } as CSSProperties}>
+            {/* Rows per column when the single-board view splits the list in two, and the
+                rows in all: a short list is drawn bigger */}
+            <ol style={{ "--rows": Math.max(1, Math.ceil(rest.length / 2)), "--count": rest.length } as CSSProperties}>
                 {/* popLayout: a leaving row stops taking up space at once, so the list
                     never grows taller for a moment and the page doesn't shrink to fit */}
                 <AnimatePresence initial={false} mode="popLayout">

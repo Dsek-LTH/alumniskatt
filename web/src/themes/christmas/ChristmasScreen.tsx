@@ -177,7 +177,7 @@ function NiceList({ committees }: { committees: Committee[] }) {
                 )}
 
                 {leader ? (
-                    <ol style={{ "--rows": Math.max(1, Math.ceil(rest.length / 2)) } as CSSProperties}>
+                    <ol style={{ "--rows": Math.max(1, Math.ceil(rest.length / 2)), "--count": rest.length } as CSSProperties}>
                         <AnimatePresence initial={false} mode="popLayout">
                             {rest.map((c, i) => (
                                 <ListRow key={c.name} committee={c} rank={ranks[i + 1]!} max={max} />

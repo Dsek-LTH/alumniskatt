@@ -298,7 +298,18 @@
     100% { opacity: 0; }
 }
 
-.xm-paper ol { position: relative; list-style: none; padding: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 0.55); }
+/* A short list, e.g. a few drinks, is drawn bigger, pictures and all: up to 1.8 times
+   for 5 rows or fewer, back to normal at 10 */
+.xm-paper ol {
+    --grow: clamp(1, calc(9 / max(var(--count, 99), 1)), 1.8);
+    position: relative;
+    list-style: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--u) * 0.55 * var(--grow));
+    font-size: calc(1em * var(--grow));
+}
 
 .xm-row {
     position: relative;
