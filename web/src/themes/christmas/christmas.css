@@ -20,7 +20,9 @@
     --text: #f4efe6;
     --muted: #a9bdb4;
     --faint: #f4efe666;
-    --surface: #ffffff0d;
+    /* Nearly opaque rather than frosted glass: a blur over the sky costs a weak computer
+       (like a Raspberry Pi) a redraw of the whole screen */
+    --surface: #18382ef2;
     --surface-2: #ffffff14;
     --border: #ffffff1f;
     --shadow: 0 calc(var(--u) * 1.2) calc(var(--u) * 3.5) #00000040;
@@ -62,7 +64,7 @@
     --text: #13261f;
     --muted: #55675f;
     --faint: #13261f4d;
-    --surface: #ffffffb3;
+    --surface: #fffffff0;
     --surface-2: #f4efe7;
     --border: #13261f1a;
     --shadow: 0 calc(var(--u) * 0.6) calc(var(--u) * 2.4) #13261f14;
@@ -95,13 +97,13 @@
         radial-gradient(1px 1px at 51% 38%, #fff, transparent);
     background-size: 560px 380px;
     opacity: 0.7;
-    animation: xm-twinkle 6s ease-in-out infinite alternate;
 }
 :root[data-theme="light"] .xm-stars { display: none; }
-@keyframes xm-twinkle { from { opacity: 0.4; } to { opacity: 0.8; } }
 
 /* Snow: dots cut out of a sheet of the flake colour, taller than the screen and sliding
-   down one tile per loop, so the loop is seamless */
+   down one tile per loop, so the loop is seamless. The board's costliest effect on a
+   weak computer such as a Raspberry Pi: while it falls, the whole screen is redrawn on
+   every frame. */
 .xm-snow {
     position: absolute;
     left: 0;
@@ -129,12 +131,11 @@
     border-radius: 50%;
     background: var(--bulb);
     box-shadow: 0 0 calc(var(--u0) * 1.2) calc(var(--u0) * 0.25) color-mix(in srgb, var(--bulb) 60%, transparent);
-    animation: xm-bulb 4s ease-in-out var(--delay) infinite;
 }
-@keyframes xm-bulb {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.35; box-shadow: none; }
-}
+/* The lights twinkle while a purchase is celebrated. Not all the time: a weak computer
+   (a Raspberry Pi) redraws far more of the screen while anything along the top moves. */
+.xmas[data-celebrating] .xm-lights i { animation: xm-bulb 1.2s ease-in-out calc(var(--delay) / 3) infinite; }
+@keyframes xm-bulb { 50% { opacity: 0.3; } }
 
 /* ---------- header ---------- */
 
@@ -160,7 +161,6 @@
     border-radius: calc(var(--u) * 2);
     background: var(--surface);
     box-shadow: var(--shadow);
-    backdrop-filter: blur(12px);
 }
 .xm-total-label {
     grid-column: 1 / -1;
@@ -206,7 +206,6 @@
     border-radius: calc(var(--u) * 2.4);
     background: var(--surface);
     box-shadow: var(--shadow);
-    backdrop-filter: blur(14px);
 }
 .xm-list { display: flex; flex-direction: column; min-height: 0; }
 .xm-paper { flex: 1; }
@@ -544,7 +543,6 @@
     font-size: calc(var(--u) * 1.9);
     color: var(--muted);
     background: var(--surface);
-    backdrop-filter: blur(12px);
 }
 .xm-ticker .ticker > strong {
     flex: none;

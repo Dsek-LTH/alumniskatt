@@ -1,4 +1,4 @@
-// Jul: a modern Nordic Christmas. Frosted cards on a deep pine night (or a snowy day
+// Jul: a modern Nordic Christmas. Cards on a deep pine night (or a snowy day
 // before 18), a garland of warm lights and a flat forest along the bottom. The committees
 // are Santa's list, with the ones at 0 kr getting coal in the stocking; the donors are an
 // advent calendar whose tiles open as they climb in; new purchases drop in as a gift card.
@@ -39,7 +39,7 @@ export default function ChristmasScreen({ data, mode, label, celebrating, rootRe
     const extra = measure.extraLong(totals);
 
     return (
-        <div ref={rootRef} className="xmas" data-mode={mode === "both" ? undefined : mode}>
+        <div ref={rootRef} className="xmas" data-mode={mode === "both" ? undefined : mode} data-celebrating={celebrating ? "" : undefined}>
             <Sky />
             <FairyLights />
 
@@ -119,7 +119,7 @@ const SCALLOPS = 4;
 // Mostly warm white, now and then red or gold
 const BULB_COLOURS = ["#ffe7b0", "#ffe7b0", "#e5484d", "#ffe7b0", "#e9c46a", "#ffe7b0"];
 
-/** A garland of small lights sagging across the top in a few loops, twinkling in turn */
+/** A garland of small lights sagging across the top in a few loops, twinkling in turn while a purchase is celebrated */
 function FairyLights() {
     // The wire as SVG; the bulbs hang from points along it
     const wire = Array.from({ length: SCALLOPS }, (_, i) => {
