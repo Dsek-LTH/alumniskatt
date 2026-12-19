@@ -1,11 +1,11 @@
 import { useNow } from "../lib/hooks.ts";
-import { rich, useTexts } from "../lib/texts.tsx";
+import { lines, rich, useTexts } from "../lib/texts.tsx";
 
 export function Footer({ updatedAt, label }: { updatedAt: string | null; label: string }) {
-    const steps = useTexts().steps.split("\n").map((s) => s.trim()).filter(Boolean);
+    const steps = lines(useTexts().steps);
     return (
         <footer>
-            <div className="steps">
+            <div className="steps" data-text="steps">
                 {steps.map((step, i) => (
                     <span key={i}>
                         <b>{i + 1}</b>

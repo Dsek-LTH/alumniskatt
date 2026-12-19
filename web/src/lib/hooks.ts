@@ -1,21 +1,29 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Donation, Leaderboard } from "../../../server/types.ts";
+import { request } from "./api.ts";
 
 /**
  * The leaderboard, pushed by the server at `eventsUrl` the moment it changes. Polling
  * `url` every `refreshMs` is the fallback, while the event stream reconnects.
- * Returns null until the first response, and while not `enabled`.
+ * `data` is null until the first response. `missing` is the server's message while
+ * there is no such board, e.g. before the first one is made.
  */
-export function useLeaderboard(url: string, eventsUrl: string, refreshMs: number, enabled = true): Leaderboard | null {
+export function useLeaderboard(url: string, eventsUrl: string, refreshMs: number) {
     const [data, setData] = useState<Leaderboard | null>(null);
+    const [missing, setMissing] = useState<string | null>(null);
 
     useEffect(() => {
-        if (!enabled) return;
         let cancelled = false;
         const load = async () => {
             try {
                 const res = await fetch(url);
-                if (res.ok && !cancelled) setData(await res.json());
+                if (cancelled) return;
+                if (res.ok) {
+                    setData(await res.json());
+                    setMissing(null);
+                } else if (res.status === 404) {
+                    setMissing(((await res.json()) as { error?: string }).error ?? "Tavlan finns inte");
+                }
             } catch (e) {
                 console.error(e);
             }
@@ -26,17 +34,65 @@ export function useLeaderboard(url: string, eventsUrl: string, refreshMs: number
             cancelled = true;
             clearInterval(timer);
         };
-    }, [url, refreshMs, enabled]);
+    }, [url, refreshMs]);
 
+    // EventSource reconnects by itself if the connection drops, but gives up on an error
+    // response: while the board is missing, the poll above notices when it turns up
+    const exists = missing === null;
     useEffect(() => {
-        if (!enabled) return;
-        // EventSource reconnects by itself if the connection drops
+        if (!exists) return;
         const events = new EventSource(eventsUrl);
         events.onmessage = (e) => setData(JSON.parse(e.data));
         return () => events.close();
-    }, [eventsUrl, enabled]);
+    }, [eventsUrl, exists]);
 
-    return data;
+    return { data, missing };
+}
+
+/**
+ * POSTs `body()` to `url` and keeps the answer: again whenever `key` changes, and every
+ * `refreshMs` if given. After the first answer, a change waits `debounceMs`, e.g. for a
+ * pause in typing. The last answer stays while the next one loads. Nothing while `url` is null.
+ */
+export function usePosted<T>(url: string | null, body: () => unknown, key: string, opts: { refreshMs?: number; debounceMs?: number } = {}) {
+    const [data, setData] = useState<T | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [loading, setLoading] = useState(false);
+    const latest = useRef(body);
+    latest.current = body;
+    const loaded = useRef(false);
+
+    useEffect(() => {
+        if (!url) {
+            setData(null);
+            return;
+        }
+        let cancelled = false;
+        setLoading(true);
+        const load = async () => {
+            try {
+                const answer = await request<T>("POST", url, latest.current());
+                if (cancelled) return;
+                setData(answer);
+                setError(null);
+                loaded.current = true;
+            } catch (e) {
+                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        };
+        const first = setTimeout(load, loaded.current ? (opts.debounceMs ?? 0) : 0);
+        const timer = opts.refreshMs ? setInterval(load, opts.refreshMs) : undefined;
+        return () => {
+            cancelled = true;
+            clearTimeout(first);
+            clearInterval(timer);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [url, key]);
+
+    return { data, error, loading };
 }
 
 export type Bump = { id: number; delta: number };
@@ -136,21 +192,52 @@ export function useNow(intervalMs: number): number {
     return now;
 }
 
+/** Shrinking stops here and rows are hidden instead, so the text stays readable from afar */
+const FIT_BEFORE_CUTTING = 0.8;
+/** The smallest the layout gets, if hiding rows was not enough */
+const FIT_MIN = 0.5;
+/** Rows a list keeps however little room there is */
+const KEEP_ROWS = 3;
+
 /**
- * Shrinks the layout in small steps (via the --fit CSS variable) until the page fits
- * the screen without scrolling. Reruns when `deps` change, on resize and once webfonts load.
+ * Makes the page fit the screen without scrolling: shrinks the layout a little (via the
+ * --fit CSS variable), then hides the last rows of the lists marked data-fit-cut, from
+ * the longest list first, then shrinks further if that wasn't enough. A list with
+ * data-fit-rows also gets --rows (rows per column, when split in two) for what is left.
+ * Reruns when `deps` change, on resize and once webfonts load.
  */
 export function useFitToScreen(ref: RefObject<HTMLElement | null>, deps: unknown[]) {
     const fit = useCallback(() => {
         const el = ref.current;
         if (!el) return;
         const root = document.documentElement;
+        const overflows = () => root.scrollHeight > innerHeight + 1;
+        const lists = [...el.querySelectorAll<HTMLElement>("[data-fit-cut]")];
+        const shown = (list: HTMLElement) => [...list.children].filter((c) => !c.hasAttribute("data-cut"));
+        const setRows = (list: HTMLElement) => {
+            if (list.hasAttribute("data-fit-rows")) list.style.setProperty("--rows", String(Math.max(1, Math.ceil(shown(list).length / 2))));
+        };
+        // Start over from everything shown at full size
+        for (const list of lists) {
+            for (const row of list.querySelectorAll(":scope > [data-cut]")) row.removeAttribute("data-cut");
+            setRows(list);
+        }
         let value = 1;
         el.style.setProperty("--fit", String(value));
-        while (root.scrollHeight > innerHeight + 1 && value > 0.5) {
-            value -= 0.05;
-            el.style.setProperty("--fit", value.toFixed(2));
+        const shrink = (floor: number) => {
+            while (overflows() && value > floor + 0.001) {
+                value -= 0.05;
+                el.style.setProperty("--fit", value.toFixed(2));
+            }
+        };
+        shrink(FIT_BEFORE_CUTTING);
+        while (overflows()) {
+            const longest = lists.map((list) => ({ list, rows: shown(list) })).toSorted((a, b) => b.rows.length - a.rows.length)[0];
+            if (!longest || longest.rows.length <= KEEP_ROWS) break;
+            longest.rows.at(-1)!.setAttribute("data-cut", "");
+            setRows(longest.list);
         }
+        shrink(FIT_MIN);
     }, [ref]);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps

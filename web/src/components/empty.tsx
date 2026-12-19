@@ -2,7 +2,8 @@ import type { Committee } from "../../../server/types.ts";
 import { Logo, Rank } from "./ui.tsx";
 
 /** Stands in for the hero card until someone takes first place */
-export function EmptyHero({ title, sub }: { title: string; sub: string }) {
+/** `text` is the board text `sub` comes from, for the hub's highlight */
+export function EmptyHero({ title, sub, text }: { title: string; sub: string; text?: string }) {
     return (
         <div className="hero placeholder">
             <span className="monogram" aria-hidden>
@@ -10,7 +11,9 @@ export function EmptyHero({ title, sub }: { title: string; sub: string }) {
             </span>
             <div>
                 <div className="name">{title}</div>
-                <span className="sub">{sub}</span>
+                <span className="sub" data-text={text}>
+                    {sub}
+                </span>
             </div>
             <span className="money">Ledig!</span>
         </div>
@@ -25,7 +28,7 @@ export function Contenders({ committees }: { committees: Committee[] }) {
     return (
         <div className="contenders">
             <strong>I startblocken</strong>
-            <ul data-few={committees.length <= FEW || undefined}>
+            <ul data-fit-cut data-few={committees.length <= FEW || undefined}>
                 {committees.map((c) => (
                     <li key={c.name}>
                         <Logo src={c.logo} />

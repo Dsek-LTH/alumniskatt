@@ -1,11 +1,10 @@
 # Alumniskatt
 
-Live leaderboard for the alumni pub. Alumni add an *alumniskatt* to their order in Zettle,
-pick a committee as the product variant and give their name as the row comment. The board
-shows which committee has collected the most and who has donated the most.
-
-The same board can track other products too, such as cocktails: boards are set up in the
-hub at `/hub` (see below), and the screens show whichever board is picked there.
+Live leaderboards for Zettle sales. A board tracks the products you pick in the hub at
+`/hub` (see below) and ranks their variants or the products themselves, e.g. which
+committee an *alumniskatt* went to, or which cocktail sold the most. The bartender can
+write the buyer's name as the row comment, and the board shows who bought the most.
+The screens show whichever board is picked in the hub.
 
 A Bun server fetches the evening's sales from Zettle every minute, and at once when
 Zettle's webhook reports a purchase. It sums them in memory and serves a React page meant
@@ -52,20 +51,30 @@ can change them. The preview on the right shows every change as you type, before
 saved: on tonight's sales, the last 30 days', or sales you simulate there (they never reach Zettle). Each board has:
 
 - a title, a theme and its own wording on the screens
-- the Zettle products whose sales count, and whether the board ranks their **variants**
-  (the committees on the alumniskatt) or the **products** themselves (one per cocktail)
+- the Zettle products whose sales count, or **all products**: then everything sold
+  counts, and the board lists only what has sold, not the whole library
+- whether the board ranks their **variants** (e.g. one committee per variant) or the
+  **products** themselves (e.g. one per cocktail)
 - prefixes to remove from the names, so "s0 - Drink - Mojito" shows as "Mojito"
-- committee logos or initials, and whether the donor board is shown. Names stay
-  optional: purchases without one count, but not on the donor board.
+- whether it ranks by **kronor** or by **items sold** (two drinks in one purchase count
+  2), and whether it shows kronor, items sold or both
+- an address, `/b/<board>`, which can be changed later; the old one then stops working
+
+Every board has a donor board too: the top list of who bought the most, by the name the
+bartender writes as the row comment. Names stay optional: purchases without one count,
+but not on the donor board. `/committees` shows a board without it.
+
+Each row shows its product's picture from Zettle. Zettle has no pictures for variants, so
+rows that are variants, and products without a picture, get a badge with their initials.
 
 *Visa på skärmarna* makes a board the one on `/`, and every screen switches within a few
 seconds. `/b/<board>` (and `/b/<board>/rotate` etc.) shows a board without making it
 active, e.g. two boards on two screens the same evening.
 
-The first start creates `data/boards.json` with an alumniskatt board on
-`ALUMNISKATT_PRODUCT_UUID` and an empty cocktail board. In Docker the boards live on a
+The first start creates an empty `data/boards.json`, and `/` says to set up a board in
+the hub; the first board made goes on the screens. In Docker the boards live on a
 volume at `/app/data` (compose sets one up); on OKD, mount a PVC there, or the boards
-go back to these defaults on every new pod. The hub warns when it can't save.
+are gone on every new pod. The hub warns when it can't save.
 
 ## Views
 
@@ -93,7 +102,7 @@ In Asta, add a `WEBSITE` item pointing at e.g. `http://<server>:3000/`.
 - `server/` – Bun server: Zettle client, poller, in-memory store, API and demo server (`demo.ts`)
 - `server/boards.ts`, `server/hub.ts` – the boards file and the hub's API; `server/feeds.ts`
   runs a store and poller per board and date range in use
-- `server/presets.ts` – the alumniskatt and cocktail starting points and their texts
+- `server/presets.ts` – the default texts, and what a new board starts as
 - `web/src/hub/` – the hub page
 - `web/src/themes/` – board themes. Each is a React component with its own markup and CSS
   (D-sek's neobrutalism, and *Jul*: a modern Nordic Christmas with Santa's list, an
@@ -101,4 +110,3 @@ In Asta, add a `WEBSITE` item pointing at e.g. `http://<server>:3000/`.
   product show the product's picture from Zettle when it has one
 - `server/types.ts` – the API types, shared with the web app
 - `web/` – the leaderboard page (Vite, React, Motion)
-- `web/public/logos/` – committee logos from [Dsek-LTH/grafik](https://github.com/Dsek-LTH/grafik)

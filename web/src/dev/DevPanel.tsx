@@ -98,7 +98,7 @@ export default function DevPanel() {
         <div className="dev-panel">
             <aside>
                 <h1>
-                    Alumniskatt <span>dev</span>
+                    Tavla <span>dev</span>
                 </h1>
 
                 <Group title="Vy">

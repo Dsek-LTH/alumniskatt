@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
 import type { Donation } from "../../../server/types.ts";
-import { clock, kr } from "../lib/format.ts";
-import { fill, rich, useTexts } from "../lib/texts.tsx";
-import { Logo } from "./ui.tsx";
+import { clock } from "../lib/format.ts";
+import { rich, useTexts } from "../lib/texts.tsx";
+import { DonationLine } from "./ui.tsx";
 
 // At least this many items per lap, so a short list still fills the width
 const MIN_ITEMS = 6;
@@ -16,22 +16,13 @@ export function Ticker({ recent }: { recent: Donation[] }) {
     const items =
         recent.length > 0
             ? recent.map((d) => (
-                  <span key={d.id} className="ticker-item">
+                  <span key={d.id} className="ticker-item" data-text="donation">
                       <span className="ticker-time num">{clock(d.timestamp)}</span>
-                      <b>{d.name || "Någon"}</b>{" "}
-                      {fill(texts.donation, {
-                          belopp: <b className="num">{kr(d.amount)}</b>,
-                          mål: (
-                              <>
-                                  <Logo src={d.logo} className="mini" />
-                                  {d.committee}
-                              </>
-                          ),
-                      })}
+                      <b>{d.name || "Någon"}</b> <DonationLine donation={d} bold={false} />
                   </span>
               ))
             : [
-                  <span key="empty" className="ticker-item">
+                  <span key="empty" className="ticker-item" data-text="tickerEmpty">
                       {rich(texts.tickerEmpty)}
                   </span>,
               ];

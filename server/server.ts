@@ -39,8 +39,8 @@ type Opts = {
     pollIntervalS: number;
     /** The store a request asks for, by ?board, ?from and ?to. Throws an HttpError on bad input. */
     storeFor: (req: Request) => Store;
-    /** The store /health reports on */
-    healthStore: () => Store;
+    /** The store /health reports on, or null before there is a board */
+    healthStore: () => Store | null;
     /** Closes event streams when it calls back, e.g. when a board changes, so screens reconnect to the new one */
     closeStreams?: (close: () => void) => () => void;
     /** The demo server passes extra routes for its control panel, the real one the hub's */
@@ -78,7 +78,10 @@ export function startServer(opts: Opts) {
             "/api/leaderboard": withStore((s) => Response.json(s.leaderboard())),
             "/api/events": withStore((s) => leaderboardEvents(s, opts.closeStreams)),
             "/health": () => {
-                const { updatedAt, lastError } = opts.healthStore().leaderboard();
+                const store = opts.healthStore();
+                // Nothing to sync before the first board is made, so nothing can be stale
+                if (!store) return Response.json({ healthy: true, updatedAt: null, lastError: null, board: null });
+                const { updatedAt, lastError } = store.status();
                 const ageS = updatedAt ? (Date.now() - Date.parse(updatedAt)) / 1000 : Infinity;
                 const healthy = ageS < opts.pollIntervalS * 3;
                 return Response.json({ healthy, updatedAt, lastError }, { status: healthy ? 200 : 503 });

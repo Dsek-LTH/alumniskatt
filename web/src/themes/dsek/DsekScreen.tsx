@@ -6,12 +6,13 @@ import { DonorBoard } from "../../components/DonorBoard.tsx";
 import { Footer } from "../../components/Footer.tsx";
 import { Header } from "../../components/Header.tsx";
 import { Ticker } from "../../components/Ticker.tsx";
+import { NO_TOTALS } from "../../lib/measure.tsx";
 import type { ScreenProps } from "../types.ts";
 
 export default function DsekScreen({ data, mode, label, celebrating, rootRef }: ScreenProps) {
     return (
         <div ref={rootRef} className="leaderboard" data-mode={mode === "both" ? undefined : mode}>
-            <Header title={data?.board.title ?? ""} total={data?.total ?? 0} donations={data?.donations ?? 0} />
+            <Header title={data?.board.title ?? ""} totals={data ?? NO_TOTALS} />
             {/* Keyed on the mode, so /rotate fades each board in as it switches */}
             <main key={mode}>
                 {data && mode !== "donors" && <CommitteeBoard committees={data.committees} />}

@@ -6,13 +6,15 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, type CSSProperties } from "react";
-import type { Committee, Donation, Donor } from "../../../../server/types.ts";
+import type { Committee, Donation, Donor, Measured } from "../../../../server/types.ts";
 import { Status } from "../../components/Footer.tsx";
 import { Ticker } from "../../components/Ticker.tsx";
-import { FavouriteLine, Logo, Monogram } from "../../components/ui.tsx";
-import { kr, nameList, plural, sharedRanks } from "../../lib/format.ts";
+import { rowMotion } from "../../components/rows.tsx";
+import { DonationLine, FavouriteLine, Logo, Monogram } from "../../components/ui.tsx";
+import { nameList, sharedRanks, splitRows } from "../../lib/format.ts";
 import { useBump, useChangeCount } from "../../lib/hooks.ts";
-import { fill, rich, useTexts } from "../../lib/texts.tsx";
+import { NO_TOTALS, useMeasure } from "../../lib/measure.tsx";
+import { lines, rich, useTexts } from "../../lib/texts.tsx";
 import type { ScreenProps } from "../types.ts";
 import "./christmas.css";
 
@@ -31,7 +33,10 @@ function useFonts() {
 export default function ChristmasScreen({ data, mode, label, celebrating, rootRef }: ScreenProps) {
     useFonts();
     const texts = useTexts();
-    const bump = useBump(data?.total ?? 0);
+    const measure = useMeasure();
+    const totals = data ?? NO_TOTALS;
+    const bump = useBump(totals.score);
+    const extra = measure.extraLong(totals);
 
     return (
         <div ref={rootRef} className="xmas" data-mode={mode === "both" ? undefined : mode}>
@@ -41,11 +46,17 @@ export default function ChristmasScreen({ data, mode, label, celebrating, rootRe
             <header className="xm-header">
                 <h1>{data?.board.title}</h1>
                 <div className="xm-total">
-                    <span className="xm-total-label">{texts.totalLabel}</span>
-                    <span key={bump?.id ?? 0} className={bump ? "xm-total-amount num bumped" : "xm-total-amount num"}>
-                        {kr(data?.total ?? 0)}
+                    <span className="xm-total-label" data-text="totalLabel">
+                        {texts.totalLabel}
                     </span>
-                    <span className="xm-total-count">{plural(data?.donations ?? 0, texts.countOne, texts.countMany)}</span>
+                    <span key={bump?.id ?? 0} className={bump ? "xm-total-amount num bumped" : "xm-total-amount num"} data-text={measure.mainText}>
+                        {measure.mainLong(totals)}
+                    </span>
+                    {extra && (
+                        <span className="xm-total-count" data-text={measure.extraText}>
+                            {extra}
+                        </span>
+                    )}
                 </div>
             </header>
 
@@ -59,12 +70,8 @@ export default function ChristmasScreen({ data, mode, label, celebrating, rootRe
             </div>
 
             <footer className="xm-footer">
-                <ol className="xm-steps">
-                    {texts.steps
-                        .split("\n")
-                        .map((s) => s.trim())
-                        .filter(Boolean)
-                        .map((step, i) => (
+                <ol className="xm-steps" data-text="steps">
+                    {lines(texts.steps).map((step, i) => (
                             <li key={i}>
                                 <b className="xm-step">{i + 1}</b>
                                 <span>{rich(step)}</span>
@@ -147,26 +154,23 @@ function FairyLights() {
 
 function NiceList({ committees }: { committees: Committee[] }) {
     const texts = useTexts();
-    const active = committees.filter((c) => c.total > 0);
-    const idle = committees.filter((c) => c.total <= 0);
-    const [leader, ...rest] = active;
-    const max = Math.max(1, leader?.total ?? 1);
-    const ranks = sharedRanks(active.map((c) => c.total));
+    const measure = useMeasure();
+    const { leader, rest, idle, max, ranks, tiedWith } = splitRows(committees);
     const leaderChanges = useChangeCount(leader?.name ?? "");
 
     return (
         <section className="xm-list">
             <div className="xm-paper">
-                <h2>{texts.groupHeading}</h2>
+                <h2 data-text="groupHeading">{texts.groupHeading}</h2>
 
                 {leader ? (
                     <Leader
                         key="leader"
                         name={leader.name}
-                        total={leader.total}
+                        totals={leader}
                         logo={leader.logo}
-                        sub={plural(leader.donations, texts.countOne, texts.countMany)}
-                        tiedWith={rest.filter((c) => c.total === leader.total).map((c) => c.name)}
+                        sub={measure.extraLong(leader)}
+                        tiedWith={tiedWith}
                         leaderChanges={leaderChanges}
                     />
                 ) : (
@@ -174,13 +178,15 @@ function NiceList({ committees }: { committees: Committee[] }) {
                         <span className="xm-seal">?</span>
                         <div>
                             <div className="xm-leader-name">Vem hamnar överst?</div>
-                            <div className="xm-leader-sub">{texts.groupEmpty}</div>
+                            <div className="xm-leader-sub" data-text="groupEmpty">
+                                {texts.groupEmpty}
+                            </div>
                         </div>
                     </div>
                 )}
 
                 {leader ? (
-                    <ol style={{ "--rows": Math.max(1, Math.ceil(rest.length / 2)), "--count": rest.length } as CSSProperties}>
+                    <ol data-fit-cut data-fit-rows style={{ "--rows": Math.max(1, Math.ceil(rest.length / 2)), "--count": rest.length } as CSSProperties}>
                         <AnimatePresence initial={false} mode="popLayout">
                             {rest.map((c, i) => (
                                 <ListRow key={c.name} committee={c} rank={ranks[i + 1]!} max={max} />
@@ -189,7 +195,7 @@ function NiceList({ committees }: { committees: Committee[] }) {
                     </ol>
                 ) : (
                     // A few, e.g. some drinks, are shown as cards with big pictures
-                    <ul className="xm-waiting" data-few={committees.length <= FEW || undefined}>
+                    <ul className="xm-waiting" data-fit-cut data-few={committees.length <= FEW || undefined}>
                         {committees.map((c) => (
                             <li key={c.name}>
                                 <Logo src={c.logo} />
@@ -215,8 +221,9 @@ function NiceList({ committees }: { committees: Committee[] }) {
     );
 }
 
-function Leader(props: { name: string; total: number; logo: string; sub: string; tiedWith: string[]; leaderChanges: number }) {
-    const bump = useBump(props.total, props.name.toLowerCase());
+function Leader(props: { name: string; totals: Measured; logo: string; sub: string | null; tiedWith: string[]; leaderChanges: number }) {
+    const bump = useBump(props.totals.score, props.name.toLowerCase());
+    const measure = useMeasure();
     return (
         <div className="xm-leader">
             {bump && <span key={`glow-${bump.id}`} className="xm-glow" aria-hidden />}
@@ -230,42 +237,40 @@ function Leader(props: { name: string; total: number; logo: string; sub: string;
             </span>
             <div className="xm-leader-text">
                 <div className="xm-leader-name">{props.name}</div>
-                <div className="xm-leader-sub">
+                <div className="xm-leader-sub" data-text={measure.extraText}>
                     {props.sub}
-                    {props.tiedWith.length > 0 && <> · delar förstaplatsen med {nameList(props.tiedWith)}</>}
+                    {props.tiedWith.length > 0 && <>{props.sub && " · "}delar förstaplatsen med {nameList(props.tiedWith)}</>}
                 </div>
             </div>
             <span key={bump?.id ?? 0} className={bump ? "xm-leader-money num stamped" : "xm-leader-money num"}>
-                {kr(props.total)}
+                {measure.main(props.totals)}
             </span>
         </div>
     );
 }
 
-const rowMotion = {
-    layout: "position",
-    initial: { opacity: 0 },
-    animate: { opacity: 1 },
-    exit: { opacity: 0 },
-    transition: { duration: 0.9, ease: [0.2, 0.8, 0.2, 1] },
-} as const;
-
 function ListRow({ committee, rank, max, ref }: { committee: Committee; rank: number; max: number; ref?: React.Ref<HTMLLIElement> }) {
-    const bump = useBump(committee.total);
+    const bump = useBump(committee.score);
+    const measure = useMeasure();
+    const delta = bump && measure.delta(bump.delta);
+    const extra = measure.extra(committee);
     return (
         <motion.li ref={ref} {...rowMotion} className={rank <= 3 ? "xm-row podium" : "xm-row"}>
             {bump && <span key={`flash-${bump.id}`} className="xm-flash" aria-hidden />}
-            {bump && bump.delta > 0 && (
+            {bump && bump.delta > 0 && delta && (
                 <span key={`delta-${bump.id}`} className="xm-delta num">
-                    +{kr(bump.delta)}
+                    +{delta}
                 </span>
             )}
             <span className="xm-rank">{rank}</span>
             <Logo src={committee.logo} />
             <span className="xm-row-name">{committee.name}</span>
-            <span className="xm-row-money num">{kr(committee.total)}</span>
+            <span className="xm-row-money num">
+                {measure.main(committee)}
+                {extra && <small className="xm-money-extra">{extra}</small>}
+            </span>
             <span className="xm-ribbon" aria-hidden>
-                <span style={{ width: `${(committee.total / max) * 100}%` }} />
+                <span style={{ width: `${(committee.score / max) * 100}%` }} />
             </span>
         </motion.li>
     );
@@ -277,10 +282,10 @@ const DOORS = 10;
 
 function AdventCalendar({ donors }: { donors: Donor[] }) {
     const texts = useTexts();
-    const ranks = sharedRanks(donors.map((d) => d.total));
+    const ranks = sharedRanks(donors.map((d) => d.score));
     return (
         <section className="xm-calendar">
-            <h2>{texts.donorHeading}</h2>
+            <h2 data-text="donorHeading">{texts.donorHeading}</h2>
             <ol className="xm-doors">
                 {Array.from({ length: DOORS }, (_, i) => {
                     const donor = donors[i];
@@ -289,7 +294,11 @@ function AdventCalendar({ donors }: { donors: Donor[] }) {
                     ) : (
                         <li key={i} className={i === 0 ? "xm-door closed first" : "xm-door closed"}>
                             <span className="xm-door-number">{i + 1}</span>
-                            {i === 0 && <span className="xm-door-hint">{texts.donorEmpty}</span>}
+                            {i === 0 && (
+                                <span className="xm-door-hint" data-text="donorEmpty">
+                                    {texts.donorEmpty}
+                                </span>
+                            )}
                         </li>
                     );
                 })}
@@ -299,7 +308,8 @@ function AdventCalendar({ donors }: { donors: Donor[] }) {
 }
 
 function OpenDoor({ donor, rank, first }: { donor: Donor; rank: number; first: boolean }) {
-    const bump = useBump(donor.total);
+    const bump = useBump(donor.score);
+    const measure = useMeasure();
     return (
         <li className={first ? "xm-door open first" : "xm-door open"}>
             {/* Keyed on the donor, so the tile opens again for whoever moves in */}
@@ -311,7 +321,7 @@ function OpenDoor({ donor, rank, first }: { donor: Donor; rank: number; first: b
                     <span className="xm-door-name">{donor.name}</span>
                     <FavouriteLine donor={donor} />
                 </span>
-                <span className="xm-door-money num">{kr(donor.total)}</span>
+                <span className="xm-door-money num">{measure.main(donor)}</span>
             </span>
         </li>
     );
@@ -345,18 +355,12 @@ function GiftTag({ donation }: { donation: Donation | null }) {
                         transition={{ type: "spring", stiffness: 170, damping: 18 }}
                     >
                         <span className="xm-bow" aria-hidden />
-                        <span className="xm-tag-label">{texts.newItem}</span>
+                        <span className="xm-tag-label" data-text="newItem">
+                            {texts.newItem}
+                        </span>
                         <span className="xm-tag-name">{donation.name || "Någon"}</span>
-                        <span className="xm-tag-line">
-                            {fill(texts.donation, {
-                                belopp: <b className="num">{kr(donation.amount)}</b>,
-                                mål: (
-                                    <>
-                                        <Logo src={donation.logo} className="mini" />
-                                        <b>{donation.committee}</b>
-                                    </>
-                                ),
-                            })}
+                        <span className="xm-tag-line" data-text="donation">
+                            <DonationLine donation={donation} />
                         </span>
                         <span className="xm-sparks" aria-hidden>
                             {SPARKS.map((style, i) => (

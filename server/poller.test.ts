@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { extractRows, groupsOf, startPoller, stripName } from "./poller.ts";
-import { ALUMNISKATT_TEXTS } from "./presets.ts";
+import { stripName } from "./names.ts";
+import { extractRows, groupsOf, soldGroups, startPoller } from "./poller.ts";
+import { DEFAULT_TEXTS } from "./presets.ts";
 import { createStore } from "./store.ts";
 import type { ZettleClient, ZettlePurchase } from "./zettle.ts";
 
@@ -25,7 +26,7 @@ test("keeps only the board's products and normalises the purchaser", () => {
         BOARD,
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ amount: 3000, groupName: "Sexet", purchaserRaw: "Kalle  Anka", purchaserKey: "kalle anka" });
+    expect(rows[0]).toMatchObject({ amount: 3000, quantity: 2, groupName: "Sexet", purchaserRaw: "Kalle  Anka", purchaserKey: "kalle anka" });
 });
 
 test("discounts are deducted", () => {
@@ -52,7 +53,7 @@ test("syncs requested during a sync are coalesced into one more", async () => {
             return [];
         },
     } as unknown as ZettleClient;
-    const poller = startPoller(createStore({ board: () => ({ id: "test", title: "Test", showDonors: true, theme: "dsek", texts: ALUMNISKATT_TEXTS }) }), zettle, { board: BOARD, eventStart: () => "2026-10-24", intervalS: 3600 });
+    const poller = startPoller(createStore({ board: () => ({ id: "test", title: "Test", theme: "dsek", texts: DEFAULT_TEXTS, rankBy: "amount", show: "both" }) }), zettle, { board: BOARD, eventStart: () => "2026-10-24", intervalS: 3600 });
     clearInterval(poller.timer);
 
     // The first sync is running; three webhook calls arrive meanwhile
@@ -123,4 +124,15 @@ test("products bring their Zettle picture; variants only their own", () => {
         "https://image.izettle.com/productimage/L/n.jpeg",
     ]);
     expect(groupsOf(products, "variant")).toEqual([{ uuid: "m1", name: "Stor", image: undefined }]);
+});
+
+test("a board on every product counts all of them, and lists only what sold", () => {
+    const rows = extractRows(
+        [purchase("p1", [{ productUuid: "beer", name: "Öl", variantUuid: "v-beer", quantity: "1", unitPrice: 3000 }])],
+        { productUuids: [], allProducts: true, groupBy: "product" },
+    );
+    expect(rows.map((r) => [r.groupUuid, r.groupName])).toEqual([["beer", "Öl"]]);
+    const groups = [{ uuid: "beer", name: "Öl" }, { uuid: "wine", name: "Vin" }];
+    expect(soldGroups(groups, rows, true).map((g) => g.name)).toEqual(["Öl"]);
+    expect(soldGroups(groups, rows, false)).toHaveLength(2);
 });

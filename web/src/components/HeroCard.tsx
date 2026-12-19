@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
-import { kr, nameList } from "../lib/format.ts";
+import type { Measured } from "../../../server/types.ts";
+import { nameList } from "../lib/format.ts";
 import { useBump, useChangeCount } from "../lib/hooks.ts";
+import { useMeasure } from "../lib/measure.tsx";
 import { BumpEffects } from "./ui.tsx";
 
 type Props = {
     name: string;
-    total: number;
+    totals: Measured;
     media: ReactNode;
     sub: ReactNode;
     /** Others with the same total, who share first place */
@@ -13,9 +15,10 @@ type Props = {
 };
 
 /** The big card for #1 on each board */
-export function HeroCard({ name, total, media, sub, tiedWith = [] }: Props) {
+export function HeroCard({ name, totals, media, sub, tiedWith = [] }: Props) {
     // Keyed on the name, so a change of leader flashes without a "+X kr"
-    const bump = useBump(total, name.toLowerCase());
+    const bump = useBump(totals.score, name.toLowerCase());
+    const measure = useMeasure();
     const leaderChanges = useChangeCount(name.toLowerCase());
 
     return (
@@ -35,7 +38,7 @@ export function HeroCard({ name, total, media, sub, tiedWith = [] }: Props) {
             </div>
             {/* Remounted on every bump to slam the stamp down again */}
             <span key={bump?.id ?? 0} className={bump ? "money num slam" : "money num"}>
-                {kr(total)}
+                {measure.main(totals)}
             </span>
         </div>
     );

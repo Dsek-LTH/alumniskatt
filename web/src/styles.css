@@ -324,6 +324,8 @@ html, body {
 .name { font-weight: 600; overflow-wrap: anywhere; }
 .committees-board .name { hyphens: auto; }
 .money { text-align: right; font-weight: 700; white-space: nowrap; }
+/* The other total, when the board shows both: under the main one, smaller */
+.money-extra { display: block; font-size: 0.7em; font-weight: 500; opacity: 0.65; }
 .sub { display: block; font-size: 0.62em; color: var(--muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* committees */
@@ -674,6 +676,26 @@ html, body {
 .celebration-line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 0.3em; }
 .celebration .mini { width: 1.3em; height: 1.3em; object-fit: contain; }
 /* Product pictures from Zettle: cropped to fill, with rounded corners */
+/* Initials for a row without a picture: a bold badge in the theme's colours. The letters
+   scale with the badge (cqi: a share of its width). */
+.initials {
+    --tone: #ff6fae;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    aspect-ratio: 1;
+    container-type: inline-size;
+    border: 0.12em solid #111;
+    border-radius: 50%;
+    color: #111;
+    background: var(--tone);
+    font-family: Impact, "Archivo Black", sans-serif;
+    line-height: 1;
+}
+.initials[data-tone="1"] { --tone: #9b7bff; }
+.initials[data-tone="2"] { --tone: #b8f35b; }
+.initials > span { font-size: 40cqi; }
+.mini.initials { display: inline-grid; vertical-align: -0.25em; }
 .logo.photo,
 .mini.photo { object-fit: cover; border-radius: 0.3em; }
 .hero .logo.photo { padding: 0; border-radius: 50%; }
@@ -816,3 +838,17 @@ html, body {
     /* These only disappear by animating out, so without motion they would stay */
     .flash, .delta, .new-leader, .climb, .confetti { display: none; }
 }
+
+/* Instead of the board, when there is none yet */
+.no-board { display: grid; place-content: center; gap: 8px; min-height: 100vh; padding: 24px; text-align: center; font-family: system-ui, sans-serif; color: #f4f1f3; background: #1d1a1c; }
+.no-board h1 { margin: 0; font-size: 32px; }
+.no-board p { margin: 0; color: #b9aeb4; }
+.no-board a { color: #ff6fae; }
+
+/* Initials keep their own colour where pictures get a card behind them (the leader's
+   badge, a few big contenders), or the black letters end up on a dark card */
+.hero .logo.initials,
+.contenders ul[data-few] .logo.initials { padding: 0; color: #111; background: var(--tone); border: 3px solid #111; }
+
+/* A row that didn't fit on the screen (useFitToScreen) */
+[data-fit-cut] > [data-cut] { display: none !important; }

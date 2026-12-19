@@ -1,9 +1,8 @@
 import { AnimatePresence, motion } from "motion/react";
 import type { CSSProperties } from "react";
 import type { Donation } from "../../../server/types.ts";
-import { kr } from "../lib/format.ts";
-import { fill, useTexts } from "../lib/texts.tsx";
-import { Logo } from "./ui.tsx";
+import { useTexts } from "../lib/texts.tsx";
+import { DonationLine } from "./ui.tsx";
 
 const COLOURS = ["var(--dsek)", "var(--infocom)", "var(--lime)"];
 
@@ -37,18 +36,12 @@ export function Celebration({ donation }: { donation: Donation | null }) {
                         exit={{ opacity: 0, scale: 0.9, y: 40 }}
                         transition={{ type: "spring", stiffness: 420, damping: 22 }}
                     >
-                        <span className="celebration-label">{texts.newItem}</span>
+                        <span className="celebration-label" data-text="newItem">
+                            {texts.newItem}
+                        </span>
                         <span className="celebration-name">{donation.name || "Någon"}</span>
-                        <span className="celebration-line">
-                            {fill(texts.donation, {
-                                belopp: <b className="num">{kr(donation.amount)}</b>,
-                                mål: (
-                                    <>
-                                        <Logo src={donation.logo} className="mini" />
-                                        <b>{donation.committee}</b>
-                                    </>
-                                ),
-                            })}
+                        <span className="celebration-line" data-text="donation">
+                            <DonationLine donation={donation} />
                         </span>
                         <span className="confetti" aria-hidden>
                             {PIECES.map((style, i) => (

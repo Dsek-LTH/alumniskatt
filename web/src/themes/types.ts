@@ -9,7 +9,7 @@ export type Mode = "both" | "committees" | "donors";
  */
 export type ScreenProps = {
     data: Leaderboard | null;
-    /** Already "committees" on a board without the donor board */
+    /** Which boards to show: both, or just one (/committees, /donors, or /rotate in turn) */
     mode: Mode;
     /** The footer's status label: "Live", "Demo" or the date range */
     label: string;

@@ -12,23 +12,23 @@ const LAST_RANK = 10;
 
 export function DonorBoard({ donors }: { donors: Donor[] }) {
     const [top, ...rest] = donors;
-    const ranks = sharedRanks(donors.map((d) => d.total));
+    const ranks = sharedRanks(donors.map((d) => d.score));
     const texts = useTexts();
 
     return (
         <section className="board donors-board">
-            <h2>{texts.donorHeading}</h2>
+            <h2 data-text="donorHeading">{texts.donorHeading}</h2>
 
             {top ? (
                 <HeroCard
                     name={top.name}
-                    total={top.total}
+                    totals={top}
                     media={<Monogram name={top.name} />}
                     sub={<FavouriteLine donor={top} />}
-                    tiedWith={rest.filter((d) => d.total === top.total).map((d) => d.name)}
+                    tiedWith={rest.filter((d) => d.score === top.score).map((d) => d.name)}
                 />
             ) : (
-                <EmptyHero title="Din plats?" sub={texts.donorEmpty} />
+                <EmptyHero title="Din plats?" sub={texts.donorEmpty} text="donorEmpty" />
             )}
 
             <ol>

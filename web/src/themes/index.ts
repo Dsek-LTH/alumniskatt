@@ -13,7 +13,6 @@ import type { ScreenProps } from "./types.ts";
 export type Theme = {
     id: string;
     label: string;
-    description: string;
     /** Colours for the hub's theme picker */
     swatch: string[];
     Screen: ComponentType<ScreenProps>;
@@ -25,14 +24,12 @@ export const THEMES: Theme[] = [
     {
         id: DEFAULT_THEME,
         label: "D-sek",
-        description: "Neobrutalism i rosa, lila och limegrönt",
         swatch: ["#ff6fae", "#9b7bff", "#b8f35b", "#111111"],
         Screen: DsekScreen,
     },
     {
         id: "christmas",
         label: "Jul",
-        description: "Modern nordisk jul: tomtens lista, adventskalender och snö",
         swatch: ["#12352a", "#e5484d", "#e9c46a", "#f4efe6"],
         Screen: lazy(() => import("./christmas/ChristmasScreen.tsx")),
     },

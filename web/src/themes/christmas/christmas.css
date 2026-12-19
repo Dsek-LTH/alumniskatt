@@ -321,12 +321,30 @@
     row-gap: 0.25em;
     padding: 0.15em 0.3em;
 }
+/* Initials for a row without a picture: a soft tile like the photos, the letters in the
+   theme's serif, tinted pine, berry or gold */
+.xmas .initials {
+    border: 1px solid var(--border);
+    border-radius: 0.3em;
+    color: var(--text);
+    background: linear-gradient(150deg, color-mix(in srgb, var(--mint) 22%, transparent), color-mix(in srgb, var(--mint) 6%, transparent));
+    font-family: var(--serif);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+.xmas .initials[data-tone="1"] { background: linear-gradient(150deg, color-mix(in srgb, var(--red) 30%, transparent), color-mix(in srgb, var(--red) 8%, transparent)); }
+.xmas .initials[data-tone="2"] { background: linear-gradient(150deg, color-mix(in srgb, var(--gold) 28%, transparent), color-mix(in srgb, var(--gold) 6%, transparent)); }
+.xmas .initials > span { font-size: 38cqi; }
+.xm-waiting .initials { filter: none; opacity: 1; }
+.xm-seal .initials { width: 100%; height: 100%; border: none; border-radius: 50%; }
 .xm-row .logo { width: 1.4em; height: 1.4em; object-fit: contain; }
 .xm-row .logo.photo { border-radius: 0.35em; object-fit: cover; }
 .xm-rank { font-size: 0.8em; font-weight: 700; text-align: right; color: var(--faint); }
 .xm-row.podium .xm-rank { color: var(--gold); }
 .xm-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xm-row-money { font-weight: 700; white-space: nowrap; }
+.xm-row-money { font-weight: 700; white-space: nowrap; text-align: right; }
+/* The other total, when the board shows both: under the main one, smaller */
+.xm-money-extra { display: block; font-size: 0.7em; font-weight: 500; opacity: 0.65; }
 .xm-ribbon { grid-column: 3 / -1; height: 0.24em; border-radius: 1em; background: var(--surface-2); overflow: hidden; }
 .xm-ribbon span {
     display: block;
@@ -390,7 +408,8 @@
     opacity: 1;
     border-radius: 0.9em;
 }
-.xm-waiting[data-few] .logo.photo { max-width: none; object-fit: cover; box-shadow: var(--shadow); }
+/* Pictures a little bigger than the initials, but not the whole column */
+.xm-waiting[data-few] .logo.photo { max-width: 7em; object-fit: cover; box-shadow: var(--shadow); }
 
 /* The committees at 0 kr get coal in their stocking */
 .xm-coal {
@@ -731,3 +750,7 @@
     /* styles.css stops every animation; these only appear by animating, so hide them */
     .xm-flash, .xm-delta, .xm-new-leader, .xm-glow, .xm-sparks { display: none; }
 }
+
+/* Initials among a few big pictures: the same size and shape as the photos (after the
+   rules above, which would make them smaller) */
+.xm-waiting[data-few] .initials { max-width: 7em; border-radius: 0.9em; box-shadow: var(--shadow); }

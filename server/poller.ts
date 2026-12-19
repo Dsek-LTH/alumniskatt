@@ -4,9 +4,7 @@ import type { BoardConfig } from "./types.ts";
 import { imageOf, type ZettleClient, type ZettleLibraryProduct, type ZettlePurchase } from "./zettle.ts";
 
 /** The part of a board the poller needs: which products count and what is ranked */
-export type Tracked = Pick<BoardConfig, "productUuids" | "groupBy"> & Partial<Pick<BoardConfig, "stripPrefixes">>;
-
-export { stripName };
+export type Tracked = Pick<BoardConfig, "productUuids" | "groupBy"> & Partial<Pick<BoardConfig, "stripPrefixes" | "allProducts">>;
 
 /** "  Lu7015GE-s " → "lu7015ge-s" */
 export function purchaserKey(comment: string): string {
@@ -15,11 +13,12 @@ export function purchaserKey(comment: string): string {
 
 export function extractRows(purchases: ZettlePurchase[], tracked: Tracked): Row[] {
     const wanted = new Set(tracked.productUuids);
+    const counts = (uuid: string | undefined): uuid is string => !!uuid && (tracked.allProducts || wanted.has(uuid));
     const byProduct = tracked.groupBy === "product";
     const rows: Row[] = [];
     for (const p of purchases) {
         for (const product of p.products) {
-            if (!product.productUuid || !wanted.has(product.productUuid)) continue;
+            if (!counts(product.productUuid)) continue;
             const comment = (product.comment ?? "").trim();
             rows.push({
                 timestamp: p.timestamp,
@@ -31,6 +30,7 @@ export function extractRows(purchases: ZettlePurchase[], tracked: Tracked): Row[
                 purchaserRaw: comment,
                 purchaserKey: purchaserKey(comment),
                 amount: Math.round(Number(product.quantity) * product.unitPrice) - (product.discountValue ?? 0),
+                quantity: Number(product.quantity) || 0,
             });
         }
     }
@@ -45,6 +45,29 @@ export function groupsOf(products: ZettleLibraryProduct[], groupBy: Tracked["gro
 }
 
 /**
+ * The rows a board lists. A board on every product lists only what has sold, not the
+ * whole library at 0 kr; one on picked products lists them all, even unsold.
+ */
+export function soldGroups(groups: Group[], rows: Row[], allProducts: boolean): Group[] {
+    if (!allProducts) return groups;
+    const sold = new Set(rows.map((r) => r.groupUuid));
+    return groups.filter((g) => sold.has(g.uuid));
+}
+
+const LIBRARY_CACHE_MS = 5 * 60_000;
+const libraries = new WeakMap<ZettleClient, { at: number; products: Promise<ZettleLibraryProduct[]> }>();
+
+/** The whole Zettle library, for its names and pictures, fetched at most every 5 minutes */
+export function library(zettle: ZettleClient): Promise<ZettleLibraryProduct[]> {
+    const hit = libraries.get(zettle);
+    if (hit && Date.now() - hit.at < LIBRARY_CACHE_MS) return hit.products;
+    const products = zettle.products();
+    products.catch(() => libraries.delete(zettle));
+    libraries.set(zettle, { at: Date.now(), products });
+    return products;
+}
+
+/**
  * Refetches the whole event window every run and replaces the snapshot. One evening is
  * a handful of pages at most, and refetching makes later edits show up.
  */
@@ -53,16 +76,18 @@ export async function syncOnce(
     zettle: ZettleClient,
     opts: { board: Tracked; eventStart: string; eventEnd?: string },
 ): Promise<number> {
-    const { productUuids } = opts.board;
-    const products = await Promise.all(
-        // The requested uuid, in case the response leaves it out
-        productUuids.map(async (uuid) => ({ ...(await zettle.product(uuid)), uuid })),
-    );
+    const { productUuids, allProducts = false } = opts.board;
+    const products = allProducts
+        ? await library(zettle)
+        : await Promise.all(
+              // The requested uuid, in case the response leaves it out
+              productUuids.map(async (uuid) => ({ ...(await zettle.product(uuid)), uuid })),
+          );
     // A board without products yet has nothing to fetch
-    const purchases = productUuids.length > 0 ? await zettle.allPurchases(opts.eventStart, opts.eventEnd) : [];
+    const purchases = allProducts || productUuids.length > 0 ? await zettle.allPurchases(opts.eventStart, opts.eventEnd) : [];
     const clean = (name: string) => stripName(name, opts.board.stripPrefixes);
     const rows = extractRows(purchases, opts.board).map((r) => ({ ...r, groupName: clean(r.groupName) }));
-    const groups = groupsOf(products, opts.board.groupBy).map((g) => ({ ...g, name: clean(g.name) }));
+    const groups = soldGroups(groupsOf(products, opts.board.groupBy), rows, allProducts).map((g) => ({ ...g, name: clean(g.name) }));
     store.replace(groups, rows);
     return rows.length;
 }

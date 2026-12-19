@@ -5,7 +5,7 @@
 import { leaderboardEvents } from "./events.ts";
 import { purchaserKey } from "./poller.ts";
 import { servePage } from "./server.ts";
-import { PRESETS } from "./presets.ts";
+import { boardView, NEW_BOARD } from "./presets.ts";
 import { createStore, type Row } from "./store.ts";
 import type { BoardView } from "./types.ts";
 
@@ -35,13 +35,14 @@ export type Scenario = keyof typeof SCENARIOS;
 
 const pick = <T>(items: readonly T[]) => items[Math.floor(Math.random() * items.length)]!;
 
-const ALUMNISKATT: BoardView = { id: "demo", ...PRESETS[0]!.preset };
+/** The board /demo shows before any board is made */
+export const DEMO_BOARD: BoardView = boardView({ ...NEW_BOARD, id: "demo", title: "Demo" });
 
 /**
  * An in-memory store on fake data, starting early in the evening. `board` gives the title
  * and texts, e.g. the active board's, so /demo shows how they look.
  */
-export function createSimulation(board: () => BoardView = () => ALUMNISKATT) {
+export function createSimulation(board: () => BoardView = () => DEMO_BOARD) {
     const store = createStore({ board });
     let rows: Row[] = [];
     // Like the poller, every change hands the store a whole new snapshot
@@ -57,6 +58,7 @@ export function createSimulation(board: () => BoardView = () => ALUMNISKATT) {
             purchaserRaw: name.trim(),
             purchaserKey: purchaserKey(name),
             amount: Math.round(amountKr * 100),
+            quantity: 1,
         });
     }
 

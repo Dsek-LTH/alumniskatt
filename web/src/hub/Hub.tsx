@@ -4,28 +4,25 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { stripName } from "../../../server/names.ts";
-import { PRESETS, type Preset } from "../../../server/presets.ts";
-import type { BoardConfig, GroupBy, HubProduct, HubResult, HubState, Leaderboard, SimulatedSale, Texts } from "../../../server/types.ts";
-import type { PreviewMessage } from "../components/Leaderboard.tsx";
+import { BOARD_ID, NEW_BOARD, salesKey } from "../../../server/presets.ts";
+import type { BoardConfig, GroupBy, Measure, HubProduct, HubResult, HubState, Leaderboard, SimulatedSale, Texts } from "../../../server/types.ts";
+import type { HighlightFound, PreviewMessage } from "../components/Leaderboard.tsx";
 import { Preview, SCREENS, Segmented } from "../dev/controls.tsx";
+import { request as call } from "../lib/api.ts";
+import { daysAgo, isoDay } from "../lib/format.ts";
+import { usePosted } from "../lib/hooks.ts";
 import { THEMES } from "../themes/index.ts";
 import "./hub.css";
+import { SalesPane } from "./Sales.tsx";
 
-type Draft = { board: BoardConfig; isNew: boolean };
+/** A board in the form. `savedId` is a saved board's id on the server, which the form may be renaming. */
+type Draft = { board: BoardConfig; isNew: boolean; savedId?: string };
+
+const savedDraft = (board: BoardConfig): Draft => ({ board, isNew: false, savedId: board.id });
+/** The board's id on the server, or the one a new board will get */
+const idOf = (draft: Draft) => draft.savedId ?? draft.board.id;
 type Notice = { text: string; bad?: boolean };
 
-const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
-
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await fetch(path, {
-        method,
-        headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data as { error?: string }).error ?? `${res.status}`);
-    return data as T;
-}
 
 /** "Cocktails på Hilda" → "cocktails-pa-hilda" */
 function slug(title: string): string {
@@ -48,12 +45,12 @@ function uniqueId(base: string, boards: BoardConfig[]): string {
 
 /** What stops the draft from being saved, per field */
 function problems(draft: Draft, boards: BoardConfig[]): { title?: string; id?: string } {
-    const { board, isNew } = draft;
+    const { board } = draft;
     return {
         title: board.title.trim() ? undefined : "Tavlan behöver en rubrik",
-        id: !isNew
+        id: board.id === draft.savedId
             ? undefined
-            : !ID.test(board.id)
+            : !BOARD_ID.test(board.id)
               ? "Bara små bokstäver a–z, siffror och bindestreck"
               : boards.some((b) => b.id === board.id)
                 ? "Det finns redan en tavla med den adressen"
@@ -70,13 +67,16 @@ export default function Hub() {
     const [pending, setPending] = useState<Draft | null>(null);
     const [notice, setNotice] = useState<Notice | null>(null);
     const [busy, setBusy] = useState(false);
+    const [highlight, setHighlight] = useState<Highlight>(null);
+    const onVisible = (text: string, visible: boolean) => setHighlight((h) => (h && h.text === text ? { ...h, visible } : h));
 
     useEffect(() => {
         call<HubState>("GET", "/api/hub")
             .then((s) => {
                 setState(s);
                 const active = s.boards.find((b) => b.id === s.active);
-                if (active) setDraft({ board: active, isNew: false });
+                // With no boards yet, starts on a new one
+                setDraft(active ? savedDraft(active) : { board: { ...NEW_BOARD, id: slug(NEW_BOARD.title) }, isNew: true });
             })
             .catch((e) => setNotice({ text: `Kunde inte nå servern: ${e.message}`, bad: true }));
         call<HubProduct[]>("GET", "/api/hub/products")
@@ -84,7 +84,7 @@ export default function Hub() {
             .catch((e) => setProductsError(`Kunde inte hämta produkterna från Zettle: ${e.message}`));
     }, []);
 
-    const saved = draft && state?.boards.find((b) => b.id === draft.board.id);
+    const saved = draft && state?.boards.find((b) => b.id === idOf(draft));
     const dirty = !!draft && (draft.isNew || JSON.stringify(saved) !== JSON.stringify(draft.board));
     const errors = draft && state ? problems(draft, state.boards) : {};
     const canSave = dirty && !busy && !errors.title && !errors.id;
@@ -99,7 +99,7 @@ export default function Hub() {
 
     /** Opens `next` in the form, unless that would throw away unsaved changes */
     function open(next: Draft) {
-        if (dirty && draft && next.board.id !== draft.board.id) {
+        if (dirty && draft && idOf(next) !== idOf(draft)) {
             setPending(next);
             return;
         }
@@ -108,9 +108,9 @@ export default function Hub() {
         setNotice(null);
     }
 
-    function startNew(preset: Preset) {
+    function startNew() {
         if (!state) return;
-        open({ board: { id: uniqueId(slug(preset.title), state.boards), productUuids: [], ...preset }, isNew: true });
+        open({ board: { ...NEW_BOARD, id: uniqueId(slug(NEW_BOARD.title), state.boards) }, isNew: true });
     }
 
     function duplicate() {
@@ -140,22 +140,26 @@ export default function Hub() {
     async function save() {
         if (!draft || !canSave) return false;
         const { board } = draft;
-        const result = await run(() => call("PUT", `/api/hub/boards/${board.id}`, board), draft.isNew ? "Tavlan är skapad" : "Sparat");
+        const renamed = !draft.isNew && board.id !== draft.savedId;
+        const result = await run(
+            () => call("PUT", `/api/hub/boards/${idOf(draft)}`, board),
+            draft.isNew ? "Tavlan är skapad" : renamed ? `Sparat. Tavlan finns nu på /b/${board.id}` : "Sparat",
+        );
         const stored = result?.boards.find((b) => b.id === board.id);
-        if (stored) setDraft({ board: stored, isNew: false });
+        if (stored) setDraft(savedDraft(stored));
         return !!stored;
     }
 
     async function activate() {
         if (!draft) return;
-        await run(() => call("POST", "/api/hub/active", { id: draft.board.id }), `Skärmarna visar nu ${draft.board.title}`);
+        await run(() => call("POST", "/api/hub/active", { id: idOf(draft) }), `Skärmarna visar nu ${draft.board.title}`);
     }
 
     async function remove() {
         if (!draft) return;
-        const result = await run(() => call("DELETE", `/api/hub/boards/${draft.board.id}`), `${draft.board.title} är borttagen`);
+        const result = await run(() => call("DELETE", `/api/hub/boards/${idOf(draft)}`), `${draft.board.title} är borttagen`);
         const active = result?.boards.find((b) => b.id === result.active);
-        if (active) setDraft({ board: active, isNew: false });
+        if (active) setDraft(savedDraft(active));
     }
 
     // Cmd+S / Ctrl+S saves
@@ -178,7 +182,7 @@ export default function Hub() {
                 state={state}
                 current={draft}
                 dirty={dirty}
-                onOpen={(board) => open({ board, isNew: false })}
+                onOpen={(board) => open(savedDraft(board))}
                 onNew={startNew}
             />
 
@@ -188,7 +192,7 @@ export default function Hub() {
                         <EditorBar
                             draft={draft}
                             dirty={dirty}
-                            isActive={!draft.isNew && state.active === draft.board.id}
+                            isActive={!draft.isNew && state.active === idOf(draft)}
                             canSave={canSave}
                             busy={busy}
                             onSave={save}
@@ -230,10 +234,14 @@ export default function Hub() {
 
                             <BoardForm
                                 draft={draft}
+                                boards={state.boards}
+                                active={state.active}
                                 errors={errors}
                                 products={products}
                                 productsError={productsError}
                                 update={update}
+                                highlight={highlight}
+                                onHighlight={(text) => setHighlight(text && { text, visible: null })}
                             />
                         </div>
                     </>
@@ -242,7 +250,7 @@ export default function Hub() {
                 )}
             </section>
 
-            <PreviewPane draft={draft} products={products} />
+            <PreviewPane draft={draft} products={products} highlight={highlight} onVisible={onVisible} />
         </div>
     );
 }
@@ -260,11 +268,16 @@ function BoardList({
     current: Draft | null;
     dirty: boolean;
     onOpen: (board: BoardConfig) => void;
-    onNew: (preset: Preset) => void;
+    onNew: () => void;
 }) {
     return (
         <nav className="hub-boards">
-            <h1>Tavlor</h1>
+            <header>
+                <h1>Tavlor</h1>
+                <button className="quiet icon" title="Ny tavla" aria-label="Ny tavla" onClick={onNew}>
+                    <Icon name="plus" />
+                </button>
+            </header>
             <ul>
                 {current?.isNew && (
                     <li>
@@ -275,7 +288,7 @@ function BoardList({
                     </li>
                 )}
                 {state?.boards.map((b) => {
-                    const isCurrent = !current?.isNew && current?.board.id === b.id;
+                    const isCurrent = !current?.isNew && current?.savedId === b.id;
                     return (
                         <li key={b.id}>
                             <button className="hub-board" aria-current={isCurrent || undefined} onClick={() => onOpen(b)}>
@@ -284,7 +297,9 @@ function BoardList({
                                     {isCurrent && dirty && <i className="hub-dot" title="Osparade ändringar" />}
                                 </span>
                                 <span className="hub-board-meta">
-                                    {b.productUuids.length === 0
+                                    {b.allProducts
+                                        ? "Alla produkter"
+                                        : b.productUuids.length === 0
                                         ? "Inga produkter än"
                                         : b.productUuids.length === 1
                                           ? "1 produkt"
@@ -292,22 +307,13 @@ function BoardList({
                                     {" · "}
                                     {THEMES.find((t) => t.id === b.theme)?.label ?? b.theme}
                                 </span>
-                                {state.active === b.id && <span className="hub-live">På skärmarna</span>}
+                                {state.active === b.id && <span className="hub-live" title="På skärmarna">Live</span>}
                             </button>
                         </li>
                     );
                 })}
             </ul>
 
-            <h2>Ny tavla</h2>
-            <div className="hub-presets">
-                {PRESETS.map((p) => (
-                    <button key={p.label} onClick={() => onNew(p.preset)}>
-                        <b>+ {p.label}</b>
-                        <span>{p.preset.groupBy === "variant" ? "En rad per variant, t.ex. utskott" : "En rad per produkt, t.ex. drinkar"}</span>
-                    </button>
-                ))}
-            </div>
         </nav>
     );
 }
@@ -327,7 +333,7 @@ function EditorBar(props: {
 }) {
     const { draft, dirty, isActive, canSave, busy } = props;
     const [confirmDelete, setConfirmDelete] = useState(false);
-    useEffect(() => setConfirmDelete(false), [draft.board.id]);
+    useEffect(() => setConfirmDelete(false), [idOf(draft)]);
 
     return (
         <header className="hub-bar">
@@ -341,7 +347,9 @@ function EditorBar(props: {
                 {!draft.isNew && (
                     <>
                         <details className="hub-more" onToggle={(e) => !e.currentTarget.open && setConfirmDelete(false)}>
-                            <summary title="Mer">⋯</summary>
+                            <summary title="Mer" aria-label="Mer">
+                                <Icon name="more" />
+                            </summary>
                             <div className="hub-menu">
                                 <button className="quiet" disabled={busy} onClick={props.onDuplicate}>
                                     Duplicera tavlan
@@ -363,7 +371,7 @@ function EditorBar(props: {
                             title={dirty ? "Spara först" : undefined}
                             onClick={props.onActivate}
                         >
-                            {isActive ? "✓ På skärmarna" : "Visa på skärmarna"}
+                            {isActive ? "På skärmarna" : "Visa på skärmarna"}
                         </button>
                     </>
                 )}
@@ -377,49 +385,164 @@ function EditorBar(props: {
 
 /* ---------- the form ---------- */
 
+/**
+ * The title, and under it the address, /b/<id>. The address follows the title until it
+ * is changed by hand; a saved board's only does if it still matches its title.
+ */
+function AboutCard({ draft, boards, active, errors, update }: {
+    draft: Draft;
+    boards: BoardConfig[];
+    active: string | null;
+    errors: { title?: string; id?: string };
+    update: (patch: Partial<BoardConfig>) => void;
+}) {
+    const { board, isNew } = draft;
+    const others = boards.filter((b) => b.id !== draft.savedId);
+    const fromTitle = (title: string) => uniqueId(slug(title), others);
+    const [follows, setFollows] = useState(isNew || board.id === fromTitle(board.title));
+    const [editing, setEditing] = useState(false);
+    const moving = !isNew && board.id !== draft.savedId;
+
+    return (
+        <Card title="Om tavlan">
+            <Field label="Rubrik" error={errors.title} group>
+                <input
+                    value={board.title}
+                    aria-label="Rubrik"
+                    onChange={(e) => update(follows ? { title: e.target.value, id: fromTitle(e.target.value) } : { title: e.target.value })}
+                />
+                {editing ? (
+                    <div className="hub-address">
+                        <span>/b/</span>
+                        <input
+                            autoFocus
+                            value={board.id}
+                            aria-label="Adress"
+                            onChange={(e) => {
+                                setFollows(false);
+                                update({ id: e.target.value.toLowerCase() });
+                            }}
+                            onKeyDown={(e) => e.key === "Enter" && !errors.id && setEditing(false)}
+                        />
+                        <button type="button" disabled={!!errors.id} onClick={() => setEditing(false)}>
+                            Klar
+                        </button>
+                    </div>
+                ) : (
+                    <span className="hub-address-line">
+                        <span>
+                            /b/<b>{board.id}</b>
+                        </span>
+                        <button type="button" className="quiet" onClick={() => setEditing(true)}>
+                            Ändra
+                        </button>
+                        {!isNew && !moving && (
+                            <a href={`/b/${draft.savedId}`} target="_blank" title={`Öppna /b/${draft.savedId}`} aria-label="Öppna tavlan">
+                                <Icon name="external" />
+                            </a>
+                        )}
+                    </span>
+                )}
+                {errors.id ? (
+                    <span className="hub-error">{errors.id}</span>
+                ) : moving ? (
+                    <span className="hub-hint hub-not-shown">
+                        När du sparar flyttar tavlan hit, och /b/{draft.savedId} slutar fungera. Skärmar som visar den gamla adressen behöver den nya.
+                    </span>
+                ) : null}
+                <MoreUrls draft={draft} onScreens={!isNew && draft.savedId === active} />
+            </Field>
+        </Card>
+    );
+}
+
+/** The board's other addresses, folded away under the address: its views, and the options they take */
+function MoreUrls({ draft, onScreens }: { draft: Draft; onScreens: boolean }) {
+    const { board, isNew } = draft;
+    // The saved address until a new one is saved: that is the one that works now
+    const base = `/b/${isNew ? board.id : draft.savedId}`;
+    const today = isoDay();
+    const link = (path: string, label: string) =>
+        isNew ? (
+            <code key={path}>{label}</code>
+        ) : (
+            <a key={path} href={path} target="_blank">
+                <code>{label}</code>
+            </a>
+        );
+    return (
+        <details className="hub-more-urls">
+            <summary>Fler adresser</summary>
+            <table>
+                <tbody>
+                    <tr>
+                        <th colSpan={2}>Vyer</th>
+                    </tr>
+                    {[
+                        ...(onScreens ? [["/", "/", "Skärmarnas tavla"]] : []),
+                        [base, base, "Topplistan och givarna"],
+                        [`${base}/committees`, "/committees", "Bara topplistan"],
+                        [`${base}/donors`, "/donors", "Bara givarna"],
+                        [`${base}/rotate`, "/rotate", "Växlar mellan dem var 20:e s"],
+                    ].map(([path, label, text]) => (
+                        <tr key={path}>
+                            <td>{link(path!, label!)}</td>
+                            <td>{text}</td>
+                        </tr>
+                    ))}
+                    <tr>
+                        <th colSpan={2}>Val, läggs till efter adressen</th>
+                    </tr>
+                    {[
+                        ["?theme=light", "Alltid ljus"],
+                        ["?theme=dark", "Alltid mörk"],
+                        [`?from=${today}`, "Köp från ett datum"],
+                        [`&to=${today}`, "… till ett datum"],
+                        ["?interval=10", "Sekunder mellan vyerna på /rotate"],
+                    ].map(([option, text]) => (
+                        <tr key={option}>
+                            <td>
+                                <code>{option}</code>
+                            </td>
+                            <td>{text}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            <p className="hub-hint">Flera val läggs ihop med &amp;, t.ex. {base}/committees?theme=dark&amp;from={today}</p>
+            {isNew && <p className="hub-hint">Fungerar när tavlan är sparad.</p>}
+        </details>
+    );
+}
+
 function BoardForm({
     draft,
+    boards,
+    active,
     errors,
     products,
     productsError,
     update,
+    highlight,
+    onHighlight,
 }: {
     draft: Draft;
+    boards: BoardConfig[];
+    active: string | null;
     errors: { title?: string; id?: string };
     products: HubProduct[] | null;
     productsError: string | null;
     update: (patch: Partial<BoardConfig>) => void;
+    highlight: Highlight;
+    onHighlight: (text: keyof Texts | null) => void;
 }) {
-    const { board, isNew } = draft;
-    const chosen = useMemo(
-        () => board.productUuids.map((uuid) => products?.find((p) => p.uuid === uuid) ?? { uuid, name: "", variants: [] }),
-        [board.productUuids, products],
-    );
+    const { board } = draft;
+    const chosen = useMemo(() => chosenProducts(board, products), [board.productUuids, products]);
+    const counted = board.allProducts ? (products ?? []) : chosen;
 
     return (
         <>
-            <Card title="Om tavlan">
-                <Field label="Rubrik" hint="Står överst på skärmarna och i flikens titel." error={errors.title}>
-                    <input value={board.title} onChange={(e) => update({ title: e.target.value })} />
-                </Field>
-                <Field
-                    group={!isNew}
-                    label="Adress"
-                    hint={isNew ? "Där tavlan alltid finns, även när den inte visas på skärmarna. Kan inte ändras senare." : "Tavlan finns alltid här, även när den inte visas på skärmarna."}
-                    error={errors.id}
-                >
-                    <div className="hub-address">
-                        <span>/b/</span>
-                        {isNew ? (
-                            <input value={board.id} onChange={(e) => update({ id: e.target.value.toLowerCase() })} />
-                        ) : (
-                            <a href={`/b/${board.id}`} target="_blank">
-                                {board.id} ↗
-                            </a>
-                        )}
-                    </div>
-                </Field>
-            </Card>
+            <AboutCard key={idOf(draft)} draft={draft} boards={boards} active={active} errors={errors} update={update} />
 
             <Card title="Tema">
                 <div className="hub-themes" role="radiogroup">
@@ -437,56 +560,73 @@ function BoardForm({
                                 ))}
                             </span>
                             <b>{t.label}</b>
-                            <span>{t.description}</span>
                         </button>
                     ))}
                 </div>
             </Card>
 
-            <Card title="Vad räknas" lead="Köp av de här produkterna i Zettle syns på tavlan.">
-                <ProductPicker
-                    products={products}
-                    error={productsError}
-                    chosen={chosen}
-                    onChange={(productUuids) => update({ productUuids })}
-                />
+            <Card title="Vad räknas">
+                <div className="hub-choices">
+                    <Choice
+                        checked={!board.allProducts}
+                        onClick={() => update({ allProducts: false })}
+                        title="Valda produkter"
+                    />
+                    <Choice
+                        checked={board.allProducts}
+                        onClick={() => update({ allProducts: true })}
+                        title="Alla produkter"
+                    />
+                </div>
 
-                <Field label="En rad på topplistan per" group>
+                {board.allProducts ? (
+                    productsError && <div className="hub-notice bad">{productsError}</div>
+                ) : (
+                    <ProductPicker
+                        products={products}
+                        error={productsError}
+                        chosen={chosen}
+                        onChange={(productUuids) => update({ productUuids })}
+                    />
+                )}
+
+                <label className="hub-check">
+                    <input
+                        type="checkbox"
+                        checked={board.groupBy === "variant"}
+                        onChange={(e) => update({ groupBy: (e.target.checked ? "variant" : "product") as GroupBy })}
+                    />
+                    <b>Dela upp i varianter</b>
+                </label>
+
+                <PrefixField board={board} chosen={counted} update={update} />
+            </Card>
+
+            <Card title="Kronor och antal">
+                <Field label="Rangordna efter" group>
                     <div className="hub-choices">
                         <Choice
-                            checked={board.groupBy === "variant"}
-                            onClick={() => update({ groupBy: "variant" as GroupBy })}
-                            title="Variant"
-                            text="Varianterna av produkterna, t.ex. utskotten på alumniskatten"
+                            checked={board.rankBy === "amount"}
+                            onClick={() => update({ rankBy: "amount" as Measure })}
+                            title="Kronor"
                         />
                         <Choice
-                            checked={board.groupBy === "product"}
-                            onClick={() => update({ groupBy: "product" as GroupBy })}
-                            title="Produkt"
-                            text="Varje produkt för sig, t.ex. en produkt per drink"
+                            checked={board.rankBy === "quantity"}
+                            onClick={() => update({ rankBy: "quantity" as Measure })}
+                            title="Antal sålda"
                         />
                     </div>
                 </Field>
-
-                <PrefixField board={board} chosen={chosen} update={update} />
+                <Field label="Visa på tavlan" group>
+                    <div className="hub-choices three">
+                        <Choice checked={board.show === "both"} onClick={() => update({ show: "both" })} title="Båda" text={bothText(board.rankBy)} />
+                        <Choice checked={board.show === "amount"} onClick={() => update({ show: "amount" })} title="Bara kronor" text="1 234 kr" />
+                        <Choice checked={board.show === "quantity"} onClick={() => update({ show: "quantity" })} title="Bara antal" text="45 st" />
+                    </div>
+                </Field>
             </Card>
 
-            <Card title="Visning">
-                <Toggle
-                    checked={board.logos}
-                    onChange={(logos) => update({ logos })}
-                    title="Utskottens loggor"
-                    text="Raderna får D-seks utskottsloggor när namnen passar. Annars initialer, som för drinkar."
-                />
-                <Toggle
-                    checked={board.showDonors}
-                    onChange={(showDonors) => update({ showDonors })}
-                    title="Givartavla"
-                    text="Topplistan över dem som köpt mest. Namnet är kommentaren bartendern skriver på köpet; köp utan namn räknas ändå på topplistan."
-                />
-            </Card>
-
-            <TextsCard board={board} update={update} />
+            <TextsCard board={board} update={update} highlight={highlight} onHighlight={onHighlight} />
         </>
     );
 }
@@ -494,8 +634,10 @@ function BoardForm({
 function Card({ title, lead, children }: { title: string; lead?: string; children: ReactNode }) {
     return (
         <section className="hub-card">
-            <h3>{title}</h3>
-            {lead && <p className="hub-lead">{lead}</p>}
+            <header>
+                <h3>{title}</h3>
+                {lead && <p className="hub-lead">{lead}</p>}
+            </header>
             {children}
         </section>
     );
@@ -516,25 +658,16 @@ function Field({ label, hint, error, group, children }: { label: string; hint?: 
     );
 }
 
-function Choice({ checked, onClick, title, text }: { checked: boolean; onClick: () => void; title: string; text: string }) {
+/** The "both" option, with the one the board ranks by first, as the screens show it */
+const bothText = (rankBy: Measure) => (rankBy === "amount" ? "1 234 kr + 45 st" : "45 st + 1 234 kr");
+
+function Choice({ checked, onClick, title, text }: { checked: boolean; onClick: () => void; title: string; text?: string }) {
     return (
         <button type="button" role="radio" aria-checked={checked} className="hub-choice" onClick={onClick}>
+            <i className="hub-radio" aria-hidden />
             <b>{title}</b>
-            <span>{text}</span>
+            {text && <span>{text}</span>}
         </button>
-    );
-}
-
-function Toggle({ checked, onChange, title, text }: { checked: boolean; onChange: (v: boolean) => void; title: string; text: string }) {
-    return (
-        <label className="hub-toggle">
-            <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-            <span className="hub-switch" aria-hidden />
-            <span>
-                <b>{title}</b>
-                <span className="hub-hint">{text}</span>
-            </span>
-        </label>
     );
 }
 
@@ -554,6 +687,7 @@ function ProductPicker({
     onChange: (uuids: string[]) => void;
 }) {
     const [search, setSearch] = useState("");
+    const [open, setOpen] = useState(false);
     const chosenIds = new Set(chosen.map((p) => p.uuid));
     const query = search.trim().toLowerCase();
     const matches = useMemo(
@@ -587,8 +721,8 @@ function ProductPicker({
                                 {p.name || (products ? "Finns inte längre i Zettle" : "Hämtar…")}
                                 {p.variants.length > 0 && <small>{p.variants.length} varianter</small>}
                             </span>
-                            <button type="button" className="quiet" title="Ta bort" onClick={() => remove(p.uuid)}>
-                                ✕
+                            <button type="button" className="quiet icon" title="Ta bort" aria-label={`Ta bort ${p.name}`} onClick={() => remove(p.uuid)}>
+                                <Icon name="x" />
                             </button>
                         </li>
                     ))}
@@ -597,39 +731,72 @@ function ProductPicker({
                 <p className="hub-hint">Inga produkter valda än. Sök nedan och lägg till.</p>
             )}
 
-            <div className="hub-search">
+            <div
+                className="hub-search"
+                // Closes when focus leaves the search and its list, and on Escape
+                onFocus={() => setOpen(true)}
+                onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+                }}
+                onKeyDown={(e) => {
+                    if (e.key === "Escape") setOpen(false);
+                }}
+            >
                 <input
                     type="search"
                     placeholder={products ? `Sök bland ${products.length} produkter, t.ex. "drink"` : "Hämtar produkter från Zettle…"}
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => {
+                        setSearch(e.target.value);
+                        setOpen(true);
+                    }}
                 />
                 {matches.length > 1 && (
                     <button type="button" onClick={() => add(matches.map((p) => p.uuid))}>
                         Lägg till alla {matches.length}
                     </button>
                 )}
-            </div>
 
-            {query && (
-                <ul className="hub-results">
-                    {matches.slice(0, MAX_RESULTS).map((p) => (
-                        <li key={p.uuid}>
-                            <button type="button" onClick={() => add([p.uuid])}>
-                                <Thumb src={p.image} />
-                                <span>
-                                    {p.name}
-                                    {p.variants.length > 0 && <small>{p.variants.join(", ")}</small>}
-                                </span>
-                                <b>+</b>
-                            </button>
-                        </li>
-                    ))}
-                    {matches.length === 0 && <li className="hub-hint">Inget matchar "{search.trim()}".</li>}
-                    {matches.length > MAX_RESULTS && <li className="hub-hint">… och {matches.length - MAX_RESULTS} till. Skriv mer för att hitta rätt.</li>}
-                </ul>
-            )}
+                {open && query && (
+                    // Keeps focus in the search while clicking, so the list stays open in Safari too
+                    <ul className="hub-results" onMouseDown={(e) => e.preventDefault()}>
+                        {matches.slice(0, MAX_RESULTS).map((p) => (
+                            <li key={p.uuid}>
+                                <button type="button" onClick={() => add([p.uuid])}>
+                                    <Thumb src={p.image} />
+                                    <span>
+                                        {p.name}
+                                        {p.variants.length > 0 && <small>{p.variants.join(", ")}</small>}
+                                    </span>
+                                    <Icon name="plus" />
+                                </button>
+                            </li>
+                        ))}
+                        {matches.length === 0 && <li className="hub-hint">Inget matchar "{search.trim()}".</li>}
+                        {matches.length > MAX_RESULTS && <li className="hub-hint">… och {matches.length - MAX_RESULTS} till. Skriv mer för att hitta rätt.</li>}
+                    </ul>
+                )}
+            </div>
         </div>
+    );
+}
+
+const ICONS = {
+    x: "M4 4l8 8M12 4l-8 8",
+    plus: "M8 3v10M3 8h10",
+    external: "M6 3H3.5v9.5H13V10M9 3h4v4M13 3L7.5 8.5",
+    more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
+    moon: "M13 9.5A5.5 5.5 0 1 1 6.5 3a4.5 4.5 0 0 0 6.5 6.5z",
+    sun: "M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1",
+    screen: "M2 3.5h12v8H2zM6 14h4M8 11.5V14",
+};
+
+/** A 16px line icon in the text colour */
+function Icon({ name }: { name: keyof typeof ICONS }) {
+    return (
+        <svg className="hub-icon" viewBox="0 0 16 16" aria-hidden>
+            <path d={ICONS[name]} />
+        </svg>
     );
 }
 
@@ -637,6 +804,15 @@ function ProductPicker({
 function Thumb({ src }: { src?: string }) {
     return src ? <img className="hub-thumb" src={src} alt="" loading="lazy" /> : <span className="hub-thumb" aria-hidden />;
 }
+
+/** The board's picked products, in order; one Zettle no longer has (or not yet loaded) has no name */
+function chosenProducts(board: BoardConfig, products: HubProduct[] | null): HubProduct[] {
+    return board.productUuids.map((uuid) => products?.find((p) => p.uuid === uuid) ?? { uuid, name: "", variants: [] });
+}
+
+/** What the board counts: its picked products, or with "Alla produkter" the whole library */
+const countedProducts = (board: BoardConfig, products: HubProduct[] | null) =>
+    board.allProducts ? (products ?? []) : chosenProducts(board, products);
 
 /** The names the board's rows will get, as the poller works them out */
 function rowNames(board: BoardConfig, chosen: HubProduct[]): string[] {
@@ -658,39 +834,55 @@ function sharedPrefix(names: string[]): string | null {
 }
 
 function PrefixField({ board, chosen, update }: { board: BoardConfig; chosen: HubProduct[]; update: (p: Partial<BoardConfig>) => void }) {
-    const raw = board.groupBy === "product" ? chosen.map((p) => p.name) : chosen.flatMap((p) => p.variants);
     const rows = rowNames(board, chosen);
     const suggestion = sharedPrefix(rows);
+
+    const [typed, setTyped] = useState("");
+    const prefixes = board.stripPrefixes.filter(Boolean);
+    const set = (next: string[]) => update({ stripPrefixes: next });
+    const add = (prefix: string) => {
+        const p = prefix.trim();
+        if (p && !prefixes.some((q) => q.toLowerCase() === p.toLowerCase())) set([...prefixes, p]);
+        setTyped("");
+    };
 
     return (
         <Field
             group
             label="Ta bort i början av namnen"
-            hint='En per rad. "s0 - Drink -" gör "s0 - Drink - Mojito" till bara "Mojito".'
         >
-            <textarea
-                rows={2}
-                placeholder="s0 - Drink -"
-                value={board.stripPrefixes.join("\n")}
-                onChange={(e) => update({ stripPrefixes: e.target.value.split("\n") })}
-            />
+            <div className="hub-tags">
+                {prefixes.map((p) => (
+                    <span key={p} className="hub-tag">
+                        {p}
+                        <button type="button" title={`Sluta ta bort "${p}"`} aria-label={`Ta bort ${p}`} onClick={() => set(prefixes.filter((q) => q !== p))}>
+                            <Icon name="x" />
+                        </button>
+                    </span>
+                ))}
+                <input
+                    placeholder={prefixes.length ? "Lägg till…" : "s0 - Drink -"}
+                    value={typed}
+                    onChange={(e) => setTyped(e.target.value)}
+                    onBlur={() => add(typed)}
+                    onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                            e.preventDefault();
+                            add(typed);
+                        } else if (e.key === "Backspace" && !typed && prefixes.length) {
+                            set(prefixes.slice(0, -1));
+                        }
+                    }}
+                />
+            </div>
             {suggestion && (
                 <button
                     type="button"
                     className="hub-suggest"
-                    onClick={() => update({ stripPrefixes: [...board.stripPrefixes.filter(Boolean), suggestion] })}
+                    onClick={() => add(suggestion)}
                 >
                     Alla namn börjar med "{suggestion}". Ta bort det?
                 </button>
-            )}
-            {raw.length > 0 && (
-                <span className="hub-rows">
-                    <span className="hub-hint">Raderna på tavlan:</span>
-                    {rows.slice(0, 8).map((n, i) => (
-                        <i key={i}>{n}</i>
-                    ))}
-                    {rows.length > 8 && <span className="hub-hint">+{rows.length - 8} till</span>}
-                </span>
             )}
         </Field>
     );
@@ -698,81 +890,120 @@ function PrefixField({ board, chosen, update }: { board: BoardConfig; chosen: Hu
 
 /* ---------- texts ---------- */
 
-type TextField = { key: keyof Texts; label: string; hint?: string; long?: boolean };
+/** The text being edited, and whether the preview shows it right now (null: not known yet) */
+export type Highlight = { text: keyof Texts; visible: boolean | null } | null;
 
-const TEXT_GROUPS: { title: string; donors?: boolean; fields: TextField[] }[] = [
+type TextRow = { label: string; keys: (keyof Texts)[]; when: string; hint?: string; long?: boolean };
+
+/** The board's texts, by where they sit. `when` says when a text shows, for one the preview doesn't show now. */
+const TEXT_GROUPS: { title: string; rows: TextRow[] }[] = [
     {
         title: "Överst",
-        fields: [
-            { key: "totalLabel", label: "Över summan" },
-            { key: "countOne", label: "Antal köp, ett", hint: '"1 inbetalning"' },
-            { key: "countMany", label: "Antal köp, flera", hint: '"12 inbetalningar"' },
+        rows: [
+            { label: "Ovanför summan", keys: ["totalLabel"], when: "Står ovanför summan." },
+            { label: "Ordet för antal", keys: ["countOne", "countMany"], when: "Syns när tavlan visar antal sålda." },
         ],
     },
     {
         title: "Topplistan",
-        fields: [
-            { key: "groupHeading", label: "Rubrik" },
-            { key: "groupEmpty", label: "Innan första köpet" },
+        rows: [
+            { label: "Rubrik", keys: ["groupHeading"], when: "Syns i vyerna Båda och Topplistan." },
+            { label: "Innan första köpet", keys: ["groupEmpty"], when: 'Syns under "Vem tar ledningen?" tills någon köpt.' },
         ],
     },
     {
         title: "Givartavlan",
-        donors: true,
-        fields: [
-            { key: "donorHeading", label: "Rubrik" },
-            { key: "donorEmpty", label: "Innan första köpet" },
-            { key: "favourite", label: "Vad givaren köpt mest av", hint: "{mål} blir t.ex. utskottet." },
+        rows: [
+            { label: "Rubrik", keys: ["donorHeading"], when: "Syns i vyerna Båda och Givare." },
+            { label: "Under namnet", keys: ["favourite"], when: "Syns under givarnas namn, när någon köpt med namn.", hint: "{mål} blir det givaren köpt mest av." },
+            { label: "Innan första köpet", keys: ["donorEmpty"], when: "Syns tills någon köpt med namn." },
         ],
     },
     {
         title: "När någon köper",
-        fields: [
-            { key: "newItem", label: "Banderollen" },
-            { key: "donation", label: "Raden om köpet", hint: "{belopp} blir summan och {mål} t.ex. utskottet." },
-            { key: "tickerEmpty", label: "Senaste, innan första köpet" },
+        rows: [
+            { label: "Banderoll", keys: ["newItem"], when: "Syns en stund efter varje köp. Prova Simulera." },
+            {
+                label: "Raden om köpet",
+                keys: ["donation"],
+                when: "Syns efter varje köp och i raden längst ner. Prova Simulera.",
+                hint: 'Efter köparens namn. {belopp} blir summan, {antal} hur många och {mål} det som köptes.',
+            },
+            { label: "Innan första köpet", keys: ["tickerEmpty"], when: "Rullar längst ner tills någon köpt." },
         ],
     },
     {
         title: "Längst ner",
-        fields: [{ key: "steps", label: "Stegen", hint: "Ett steg per rad. **så här** blir fetstil.", long: true }],
+        rows: [{ label: "Så köper man", keys: ["steps"], when: "Står längst ner.", hint: "Ett steg per rad.", long: true }],
     },
 ];
 
-function TextsCard({ board, update }: { board: BoardConfig; update: (p: Partial<BoardConfig>) => void }) {
+function TextsCard({ board, update, highlight, onHighlight }: {
+    board: BoardConfig;
+    update: (p: Partial<BoardConfig>) => void;
+    highlight: Highlight;
+    onHighlight: (text: keyof Texts | null) => void;
+}) {
     const setText = (key: keyof Texts, value: string) => update({ texts: { ...board.texts, [key]: value } });
+    const input = (key: keyof Texts, long?: boolean, prefix?: string) => {
+        const props = {
+            value: board.texts[key],
+            onChange: (e: { target: { value: string } }) => setText(key, e.target.value),
+            onFocus: () => onHighlight(key),
+            onBlur: () => onHighlight(null),
+            "aria-label": prefix,
+        };
+        if (long) return <textarea key={key} rows={Math.max(2, board.texts[key].split("\n").length)} {...props} />;
+        return prefix ? (
+            <span key={key} className="hub-affix">
+                <span>{prefix}</span>
+                <input {...props} />
+            </span>
+        ) : (
+            <input key={key} {...props} />
+        );
+    };
+
     return (
-        <Card title="Texter" lead="Ändringarna syns direkt i förhandsvisningen.">
-            <div className="hub-reset">
-                <span className="hub-hint">Börja om från:</span>
-                {PRESETS.map((p) => (
-                    <button key={p.label} type="button" className="quiet" onClick={() => update({ texts: p.preset.texts })}>
-                        {p.label}
-                    </button>
-                ))}
-            </div>
+        <Card title="Texter" lead="**så här** blir fetstil.">
             {TEXT_GROUPS.map((group) => (
-                <fieldset key={group.title} className="hub-texts" disabled={group.donors && !board.showDonors}>
-                    <legend>
-                        {group.title}
-                        {group.donors && !board.showDonors && <span className="hub-hint"> · givartavlan är avstängd</span>}
-                    </legend>
-                    {group.fields.map((f) => (
-                        <Field key={f.key} label={f.label} hint={f.hint}>
-                            {f.long ? (
-                                <textarea rows={3} value={board.texts[f.key]} onChange={(e) => setText(f.key, e.target.value)} />
-                            ) : (
-                                <input value={board.texts[f.key]} onChange={(e) => setText(f.key, e.target.value)} />
-                            )}
-                        </Field>
-                    ))}
-                </fieldset>
+                <div key={group.title} className="hub-text-group">
+                    <h4>{group.title}</h4>
+                    {group.rows.map((row) => {
+                        const focused = highlight && row.keys.includes(highlight.text);
+                        return (
+                            <div key={row.label} className={focused ? "hub-text-row focused" : "hub-text-row"}>
+                                <span className="hub-text-label">{row.label}</span>
+                                <div className="hub-text-input">
+                                    {row.keys.length === 2 ? (
+                                        <div className="hub-pair">
+                                            {input(row.keys[0]!, false, "1")}
+                                            {input(row.keys[1]!, false, "2+")}
+                                        </div>
+                                    ) : (
+                                        input(row.keys[0]!, row.long)
+                                    )}
+                                    {focused && highlight.visible === false ? (
+                                        <span className="hub-hint hub-not-shown">Syns inte i förhandsvisningen just nu. {row.when}</span>
+                                    ) : (
+                                        row.hint && <span className="hub-hint">{row.hint}</span>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
             ))}
         </Card>
     );
 }
 
 /* ---------- the preview ---------- */
+
+const TABS = [
+    { value: "preview", label: "Förhandsvisning" },
+    { value: "sales", label: "Försäljning" },
+] as const;
 
 const VIEWS = [
     { value: "", label: "Båda" },
@@ -794,14 +1025,17 @@ type DataSource = (typeof DATA)[number]["value"];
 function previewUrl(view: string, data: DataSource, light: string): string {
     const params = new URLSearchParams({ theme: light });
     if (data === "sim") params.set("sim", "1");
-    if (data === "month") {
-        const from = new Date(Date.now() - 30 * 86_400_000);
-        params.set("from", from.toLocaleDateString("sv-SE"));
-    }
+    if (data === "month") params.set("from", daysAgo(30));
     return `/preview${view ? `/${view}` : ""}?${params}`;
 }
 
-function PreviewPane({ draft, products }: { draft: Draft | null; products: HubProduct[] | null }) {
+function PreviewPane({ draft, products, highlight, onVisible }: {
+    draft: Draft | null;
+    products: HubProduct[] | null;
+    highlight: Highlight;
+    onVisible: (text: string, visible: boolean) => void;
+}) {
+    const [tab, setTab] = useState<(typeof TABS)[number]["value"]>("preview");
     const [view, setView] = useState("");
     const [data, setData] = useState<DataSource>("tonight");
     const [light, setLight] = useState("dark");
@@ -810,34 +1044,87 @@ function PreviewPane({ draft, products }: { draft: Draft | null; products: HubPr
     const board = draft?.board ?? null;
     const simulation = useSimulation(data === "sim" ? board : null);
 
-    // Sends the draft (and the simulated board) on every change, and again when the
-    // preview (re)loads
-    const latest = useRef({ board, simulated: simulation.data });
-    latest.current = { board, simulated: simulation.data };
+    // Sends the draft, the simulated board and the text being edited (outlined on the
+    // preview) on every change, and again when the preview (re)loads
+    const text = highlight?.text ?? null;
+    const latest = useRef({ board, simulated: simulation.data, text });
+    latest.current = { board, simulated: simulation.data, text };
     const post = () => {
         const send = (message: PreviewMessage) => frame.current?.contentWindow?.postMessage(message, location.origin);
-        if (latest.current.board) send({ type: "hub-preview", board: latest.current.board });
-        if (latest.current.simulated) send({ type: "hub-preview-sim", data: latest.current.simulated });
+        const { board, simulated, text } = latest.current;
+        if (board) send({ type: "hub-preview", board });
+        if (simulated) send({ type: "hub-preview-sim", data: simulated });
+        send({ type: "hub-highlight", text });
     };
-    useEffect(post, [board, simulation.data]);
+    useEffect(post, [board, simulation.data, text]);
+    const visibleRef = useRef(onVisible);
+    visibleRef.current = onVisible;
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
-            if (e.origin === location.origin && e.data?.type === "hub-preview-ready") post();
+            if (e.origin !== location.origin) return;
+            if (e.data?.type === "hub-preview-ready") post();
+            const found = e.data as HighlightFound;
+            if (found?.type === "hub-highlight-found") visibleRef.current(found.text, found.found);
         };
         addEventListener("message", onMessage);
         return () => removeEventListener("message", onMessage);
     }, []);
 
     const url = previewUrl(view, data, light);
-    const savedUrl = draft && !draft.isNew ? `/b/${draft.board.id}${view ? `/${view}` : ""}` : null;
+    const savedUrl = draft && !draft.isNew ? `/b/${draft.savedId}${view ? `/${view}` : ""}` : null;
+
+    const tabs = (
+        <div className="hub-tabs" role="tablist">
+            {TABS.map((t) => (
+                <button key={t.value} role="tab" aria-selected={tab === t.value} onClick={() => setTab(t.value)}>
+                    {t.label}
+                </button>
+            ))}
+        </div>
+    );
+
+    if (tab === "sales") {
+        return (
+            <section className="hub-preview">
+                {tabs}
+                {board ? <SalesPane board={board} /> : <p className="hub-empty">Välj en tavla.</p>}
+            </section>
+        );
+    }
 
     return (
         <section className="hub-preview">
+            {tabs}
             <div className="hub-preview-bar">
-                <Segmented items={VIEWS} value={view} onChange={setView} />
-                <Segmented items={DATA} value={data} onChange={setData} />
-                <Segmented items={LIGHT} value={light} onChange={setLight} />
-                <Segmented items={SCREENS} value={screen} onChange={setScreen} />
+                <div className="hub-tool" title="Vad tavlan visar">
+                    <Segmented items={VIEWS} value={view} onChange={setView} />
+                </div>
+                <div className="hub-tool" title="Vilka köp förhandsvisningen visar">
+                    <Segmented items={DATA} value={data} onChange={setData} />
+                </div>
+                <div className="hub-tool-end">
+                    <div className="segmented icons" role="group" aria-label="Ljus">
+                        {LIGHT.map((l) => (
+                            <button key={l.value} aria-pressed={light === l.value} title={l.label} aria-label={l.label} onClick={() => setLight(l.value)}>
+                                <Icon name={l.value === "dark" ? "moon" : "sun"} />
+                            </button>
+                        ))}
+                    </div>
+                    <label className="hub-select" title={`Skärmens storlek: ${screen[0]}×${screen[1]}`}>
+                        <Icon name="screen" />
+                        <select
+                            value={SCREENS.findIndex((s) => s.value === screen)}
+                            onChange={(e) => setScreen(SCREENS[Number(e.target.value)]!.value)}
+                            aria-label="Skärm"
+                        >
+                            {SCREENS.map((s, i) => (
+                                <option key={s.label} value={i} title={`${s.value[0]}×${s.value[1]}`}>
+                                    {s.label}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
             </div>
             {board && data === "sim" && <SimulationBar board={board} products={products} simulation={simulation} />}
             {board ? (
@@ -855,7 +1142,8 @@ function PreviewPane({ draft, products }: { draft: Draft | null; products: HubPr
                             Visar ändringarna innan de är sparade.
                             {savedUrl && (
                                 <a href={savedUrl} target="_blank">
-                                    Öppna sparade tavlan ↗
+                                    Öppna sparade tavlan
+                                    <Icon name="external" />
                                 </a>
                             )}
                         </p>
@@ -880,36 +1168,27 @@ type Simulation = ReturnType<typeof useSimulation>;
  */
 function useSimulation(board: BoardConfig | null) {
     const [sales, setSales] = useState<SimulatedSale[]>([]);
-    const [data, setData] = useState<Leaderboard | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const rowsKey = board && JSON.stringify([board.id, board.productUuids, board.groupBy, board.stripPrefixes, board.logos]);
-    const latest = useRef(board);
-    latest.current = board;
-
-    useEffect(() => setSales([]), [rowsKey]);
-    useEffect(() => {
-        if (!rowsKey) return setData(null);
-        let cancelled = false;
-        call<Leaderboard>("POST", "/api/hub/simulate", { board: latest.current, sales })
-            .then((d) => !cancelled && (setData(d), setError(null)))
-            .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
-        return () => {
-            cancelled = true;
-        };
-    }, [rowsKey, sales]);
+    // Counts every change of the sales, so each one is sent
+    const [version, setVersion] = useState(0);
+    const rows = board && `${board.id}|${salesKey(board)}`;
+    const change = (next: (s: SimulatedSale[]) => SimulatedSale[]) => {
+        setSales(next);
+        setVersion((v) => v + 1);
+    };
+    useEffect(() => change(() => []), [rows]);
+    const { data, error } = usePosted<Leaderboard>(board && "/api/hub/simulate", () => ({ board, sales }), `${rows}|${board?.rankBy}|${version}`);
 
     return {
         sales,
         data,
         error,
-        add: (...more: SimulatedSale[]) => setSales((s) => [...s, ...more]),
-        reset: () => setSales([]),
+        add: (...more: SimulatedSale[]) => change((s) => [...s, ...more]),
+        reset: () => change(() => []),
     };
 }
 
 function SimulationBar({ board, products, simulation }: { board: BoardConfig; products: HubProduct[] | null; simulation: Simulation }) {
-    const chosen = board.productUuids.map((uuid) => products?.find((p) => p.uuid === uuid)).filter((p) => p !== undefined);
-    const rows = [...new Set(rowNames(board, chosen))];
+    const rows = [...new Set(rowNames(board, countedProducts(board, products)))];
     const [row, setRow] = useState("");
     const [name, setName] = useState("");
     const [amount, setAmount] = useState(board.groupBy === "product" ? 50 : 15);
@@ -948,7 +1227,7 @@ function SimulationBar({ board, products, simulation }: { board: BoardConfig; pr
             </select>
             <input
                 className="hub-sim-name"
-                placeholder={board.showDonors ? "Namn (valfritt)" : "Namn (syns inte, givartavlan är av)"}
+                placeholder="Namn (valfritt)"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 aria-label="Namn"

@@ -3,11 +3,11 @@
 // (?from=2026-11-14&to=2026-11-15). Feeds nobody has asked for in a while are dropped,
 // except the active board's event window, which always runs.
 
-import { logoFor, initialsLogo } from "./logos.ts";
 import { startPoller } from "./poller.ts";
 import { HttpError } from "./server.ts";
 import { createStore, type Store } from "./store.ts";
-import type { BoardConfig, BoardView } from "./types.ts";
+import { boardView } from "./presets.ts";
+import type { BoardConfig } from "./types.ts";
 import type { ZettleClient } from "./zettle.ts";
 
 export type Range = { start: string; end?: string };
@@ -44,8 +44,6 @@ export function rangeFromUrl(url: string): Range | null {
     return range;
 }
 
-export const boardView = ({ id, title, showDonors, theme, texts }: BoardConfig): BoardView => ({ id, title, showDonors, theme, texts });
-
 export function createFeeds(
     zettle: ZettleClient,
     opts: {
@@ -54,7 +52,7 @@ export function createFeeds(
         eventStart: () => string;
         eventEnd?: string;
         /** The board on /, whose event window is never dropped */
-        activeId: () => string;
+        activeId: () => string | null;
     },
 ) {
     type Entry = { board: BoardConfig; range: Range | null; store: Store; poller: ReturnType<typeof startPoller>; lastUsed: number };
@@ -66,10 +64,11 @@ export function createFeeds(
     };
     const pinned = (entry: Entry) => !entry.range && entry.board.id === opts.activeId();
     const idle = (entry: Entry) => !pinned(entry) && entry.store.listenerCount() === 0;
-    const end = (entry: Entry) => (entry.range ? entry.range.end : opts.eventEnd);
-    const live = (entry: Entry) => {
-        const e = end(entry);
-        return !e || Date.parse(e) > Date.now();
+    const endOf = (range: Range | null) => (range ? range.end : opts.eventEnd);
+    /** True while the period hasn't ended, so new sales can still come in */
+    const live = (range: Range | null) => {
+        const end = endOf(range);
+        return !end || Date.parse(end) > Date.now();
     };
 
     setInterval(() => {
@@ -95,24 +94,21 @@ export function createFeeds(
                 drop(...oldest);
             }
             const view = boardView(board);
-            const logo = board.logos ? logoFor : initialsLogo;
-            const store = createStore({ board: () => view, logo });
-            const entry = { board, range, store, lastUsed: Date.now() } as Entry;
-            const ended = !live(entry);
-            entry.poller = startPoller(store, zettle, {
+            const store = createStore({ board: () => view });
+            const poller = startPoller(store, zettle, {
                 board,
                 eventStart: range ? () => range.start : opts.eventStart,
-                eventEnd: end(entry),
-                intervalS: ended ? PAST_POLL_S : opts.pollIntervalS,
+                eventEnd: endOf(range),
+                intervalS: live(range) ? opts.pollIntervalS : PAST_POLL_S,
                 label: key,
             });
-            entries.set(key, entry);
+            entries.set(key, { board, range, store, poller, lastUsed: Date.now() });
             return store;
         },
 
         /** After a board is changed or deleted: its feeds start over on the next request */
         dropBoard(id: string) {
-            for (const [key, entry] of entries) if (entry.board.id === id) drop(key, entry);
+            this.dropWhere((other) => other === id);
         },
 
         /** Drops the feeds of every board `match` accepts, e.g. old previews */
@@ -122,12 +118,12 @@ export function createFeeds(
 
         /** True if a running feed counts this product, so its purchases are worth a sync */
         tracks(productUuid: string): boolean {
-            return [...entries.values()].some((e) => e.board.productUuids.includes(productUuid));
+            return [...entries.values()].some((e) => e.board.allProducts || e.board.productUuids.includes(productUuid));
         },
 
         /** Called on a webhook purchase: feeds that include now sync at once */
         syncLive() {
-            for (const entry of entries.values()) if (live(entry)) void entry.poller.syncNow();
+            for (const entry of entries.values()) if (live(entry.range)) void entry.poller.syncNow();
         },
     };
 }

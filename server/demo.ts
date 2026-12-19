@@ -4,7 +4,7 @@
 //
 //   bun run demo    → open http://localhost:5173/dev or http://localhost:5173/demo
 
-import { logoFor } from "./logos.ts";
+import { initialsLogo } from "./logos.ts";
 import { servePage, startServer } from "./server.ts";
 import { COMMITTEES, createSimulation, demoRoutes, NAMES, SCENARIOS, simulateActivity, type Scenario } from "./simulation.ts";
 import { bySwedishName } from "./store.ts";
@@ -27,7 +27,7 @@ const server = startServer({
         "/dev": servePage,
         "/dev/api/options": () =>
             Response.json({
-                committees: COMMITTEES.toSorted(bySwedishName).map((c) => ({ name: c.name, logo: logoFor(c.name) })),
+                committees: COMMITTEES.toSorted(bySwedishName).map((c) => ({ name: c.name, logo: initialsLogo(c.name) })),
                 names: NAMES,
             }),
         "/dev/api/donate": {
@@ -52,4 +52,4 @@ const server = startServer({
     },
 });
 
-console.log(`alumniskatt demo API on ${server.url}`);
+console.log(`Demo API on ${server.url}`);
